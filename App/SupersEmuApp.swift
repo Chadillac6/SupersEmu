@@ -18,14 +18,22 @@ struct SupersEmuApp: App {
 
     var body: some Scene {
         WindowGroup {
+            #if os(iOS)
+            IOSSceneLayout {
+                RootView()
+            }
+            .environment(library)
+            .environment(server)
+            .environment(downloads)
+            .environment(bios)
+            #else
             RootView()
                 .environment(library)
                 .environment(server)
                 .environment(downloads)
                 .environment(bios)
-                #if os(macOS)
                 .serverModeLaunchHook()
-                #endif
+            #endif
         }
         #if os(macOS)
         .commands {
@@ -46,12 +54,35 @@ struct SupersEmuApp: App {
     }
 }
 
+#if os(iOS)
+private struct IOSSceneLayout<Content: View>: View {
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @State private var postureSource = ScenePostureSource()
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        GeometryReader { proxy in
+            content()
+                .environment(\.sceneGeometry, SceneGeometry(
+                    usableSize: proxy.size, safeAreaInsets: proxy.safeAreaInsets,
+                    horizontalSizeClass: horizontalSizeClass, verticalSizeClass: verticalSizeClass))
+                .environment(postureSource)
+        }
+    }
+}
+#endif
+
 struct RootView: View {
     @Environment(GameLibrary.self) private var library
     @Environment(ServerSession.self) private var server
     @Environment(DownloadCenter.self) private var downloads
     @Environment(BIOSCenter.self) private var bios
     @Environment(\.scenePhase) private var scenePhase
+    #if os(iOS)
+    @Environment(ScenePostureSource.self) private var postureSource
+    @State private var showsUnfoldPrompt = false
+    #endif
     #if os(macOS)
     @State private var systemAppearance = SystemAppearance()
     @Environment(\.openWindow) private var openWindow
@@ -86,6 +117,13 @@ struct RootView: View {
                 )
             }
         }
+        #if os(iOS)
+        .alert("Unfold to play", isPresented: $showsUnfoldPrompt) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Open your device, then choose the game again.")
+        }
+        #endif
         #if os(macOS)
         .environment(\.colorScheme, playing != nil ? .dark : systemAppearance.colorScheme)
         #endif
@@ -146,11 +184,23 @@ struct RootView: View {
 
     /// Disc games need their BIOS in the system directory before the core loads them.
     private func launch(_ game: Game, startFresh: Bool = false, keepLocalOver: SaveRevision? = nil) async {
+        guard canLaunchGame() else { return }
         if let system = downloads.downloaded[game.id]?.detail.game.system, system.requiresBIOS {
             await bios.sync(using: server)
+            guard canLaunchGame() else { return }
             guard !bios.isMissing(system) else { return }
         }
         playing = LaunchRequest(game: game, startFresh: startFresh, keepLocalOver: keepLocalOver)
+    }
+
+    private func canLaunchGame() -> Bool {
+        #if os(iOS)
+        guard postureSource.posture.allowsGameLaunch else {
+            showsUnfoldPrompt = true
+            return false
+        }
+        #endif
+        return true
     }
 
     private struct LaunchRequest {

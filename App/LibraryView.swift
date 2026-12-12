@@ -11,9 +11,7 @@ struct LibraryView: View {
     #if os(macOS)
     @ObservedObject private var updater = AppUpdater.shared
     #endif
-    #if os(iOS)
-    @Environment(\.horizontalSizeClass) private var sizeClass
-    #endif
+    @Environment(\.sceneGeometry) private var sceneGeometry
     @AppStorage("home.system") private var selectedSystem = ""
     let onPlay: (Game) -> Void
     let onStartFresh: (Game) -> Void
@@ -31,13 +29,7 @@ struct LibraryView: View {
     /// Offline, only games that launch without the server are listed.
     private var online: Bool { server.isOnline || !server.isPaired }
 
-    private var compact: Bool {
-        #if os(iOS)
-        sizeClass == .compact
-        #else
-        false
-        #endif
-    }
+    private var compact: Bool { sceneGeometry.capacity.isNarrow }
 
     var body: some View {
         let items = self.items
@@ -45,9 +37,10 @@ struct LibraryView: View {
         let system = SystemID(rawValue: selectedSystem).flatMap { all.systems.contains($0) ? $0 : nil }
         let home = system == nil ? all : LibraryShelves.home(items, system: system, online: online)
         let theme = SystemTheme.theme(for: system)
+        let sectionSpacing: CGFloat = sceneGeometry.capacity.isShort ? 16 : 26
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 26) {
+                VStack(alignment: .leading, spacing: sectionSpacing) {
                     ConnectionBanner(unavailableCount: LibraryShelves.offlineUnavailableCount(items))
                     if !query.isEmpty {
                         searchResults
@@ -59,12 +52,13 @@ struct LibraryView: View {
                                          statusLine: homeStatusLine(all.allGames.count))
                         if let featured = home.featured {
                             HomeHero(item: featured, theme: theme, primaryTitle: heroTitle(featured),
+                                     primaryLaunchesGame: heroPlayable(featured) != nil,
                                      primary: { heroAction(featured) }, details: { open(featured) })
                         }
                         if !home.currentlyPlaying.isEmpty {
                             CurrentlyPlayingRow(items: home.currentlyPlaying, select: open)
                         }
-                        VStack(alignment: .leading, spacing: 26) {
+                        VStack(alignment: .leading, spacing: sectionSpacing) {
                             if !home.downloaded.isEmpty {
                                 GameGridSection(title: "Downloaded", identifier: "shelf-downloaded",
                                                 games: home.downloaded, select: open)
@@ -77,7 +71,7 @@ struct LibraryView: View {
                         .accessibilityIdentifier("shelf-all")
                     }
                 }
-                .padding(.vertical, 16)
+                .padding(.vertical, sceneGeometry.capacity.isShort ? 8 : 16)
             }
             .background {
                 Brand.Colors.paper.ignoresSafeArea()
@@ -142,7 +136,9 @@ struct LibraryView: View {
                         }
                 }
                 .environment(server)
+                #if os(macOS)
                 .frame(minWidth: 420, minHeight: 520)
+                #endif
             }
             .onChange(of: server.isPaired) { _, paired in if paired { isConnecting = false } }
             .safeAreaInset(edge: .bottom) {
@@ -249,7 +245,10 @@ struct LibraryView: View {
         let results = LibraryShelves.search(items, query: query, online: online)
         return Group {
             if results.isEmpty {
-                Text("No games match \u{201C}\(query)\u{201D}").foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.top, 80)
+                Text("No games match \u{201C}\(query)\u{201D}")
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, sceneGeometry.capacity.isShort ? 24 : 80)
             } else {
                 LazyVGrid(columns: GameGridLayout.columns(compact: compact, regularSpacing: 18),
                           spacing: GameGridLayout.rowSpacing(compact: compact, regularSpacing: 22)) {
@@ -280,7 +279,8 @@ struct LibraryView: View {
             }
         }
         .frame(maxWidth: 360)
-        .padding(.top, 100)
+        .padding(.top, sceneGeometry.capacity.isShort ? 16 : 100)
+        .padding(.horizontal, 20)
         .frame(maxWidth: .infinity)
     }
 
@@ -292,9 +292,7 @@ struct LibraryView: View {
 }
 
 struct GameCard: View {
-    #if os(iOS)
-    @Environment(\.horizontalSizeClass) private var sizeClass
-    #endif
+    @Environment(\.sceneGeometry) private var sceneGeometry
     let item: LibraryItem
     let state: DownloadCenter.State?
 
@@ -330,11 +328,5 @@ struct GameCard: View {
         }
     }
 
-    private var compact: Bool {
-        #if os(iOS)
-        sizeClass == .compact
-        #else
-        false
-        #endif
-    }
+    private var compact: Bool { sceneGeometry.capacity.isNarrow }
 }

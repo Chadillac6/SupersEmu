@@ -7,8 +7,7 @@ struct PlayerView: View {
     let onExit: () -> Void
     @Environment(\.scenePhase) private var scenePhase
     #if os(iOS)
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @Environment(\.sceneGeometry) private var sceneGeometry
     @AppStorage(PlayerChrome.hideTouchControlsKey) private var hideTouchControls = true
     @State private var hub = ControllerHub.shared
     @State private var playerWidth: CGFloat = 0
@@ -134,7 +133,7 @@ struct PlayerView: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
             playerWidth = width
             let requiredWidth = TouchControlSizing.requiredPortraitWidth(system: session.input.layout.system)
-            let isCompactPortrait = horizontalSizeClass == .compact && verticalSizeClass != .compact
+            let isCompactPortrait = sceneGeometry.usesPortraitTouchControls
             let scale = isCompactPortrait
                 ? TouchControlSizing.portraitScale(availableWidth: width, requiredWidth: requiredWidth)
                 : 1
@@ -235,7 +234,7 @@ struct PlayerView: View {
 
     private var topBar: some View {
         #if os(iOS)
-        let compact = horizontalSizeClass == .compact
+        let compact = sceneGeometry.usesCompactPlayerChrome
         #else
         let compact = false
         #endif

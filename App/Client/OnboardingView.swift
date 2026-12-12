@@ -12,6 +12,7 @@ import AppKit
 /// or type the server address and 6-digit code. The same pairing code is the Phase 2 invite.
 struct OnboardingView: View {
     @Environment(ServerSession.self) private var server
+    @Environment(\.sceneGeometry) private var sceneGeometry
     let onSkip: (() -> Void)?
 
     @State private var address = ""
@@ -38,7 +39,7 @@ struct OnboardingView: View {
     #endif
     var body: some View {
         ScrollView {
-            VStack(spacing: 22) {
+            VStack(spacing: short ? 12 : 22) {
                 header
                 #if os(iOS)
                 codeForm
@@ -89,14 +90,14 @@ struct OnboardingView: View {
                     .disabled(isPairing)
                 }
                 if let onSkip {
-                    Button("Not now — play games on this device", action: onSkip)
+                    Button("Not now — open the local library", action: onSkip)
                         .buttonStyle(.borderless)
                         .disabled(isPairing)
                         .accessibilityIdentifier("skip-onboarding")
                 }
             }
             .frame(maxWidth: 440)
-            .padding(28)
+            .padding(short || sceneGeometry.capacity.isNarrow ? 16 : 28)
             .frame(maxWidth: .infinity)
         }
         .task {
@@ -134,13 +135,19 @@ struct OnboardingView: View {
     }
 
     private var header: some View {
-        VStack(spacing: 10) {
-            BrandMark().scaleEffect(56 / 24).frame(width: 56, height: 56)
-            Text("Connect to your SupersEmu Server").font(Brand.serifTitle).foregroundStyle(Brand.Colors.ink).multilineTextAlignment(.center)
+        let markSize: CGFloat = short ? 32 : 56
+        return VStack(spacing: short ? 6 : 10) {
+            BrandMark(size: markSize)
+            Text("Connect to your SupersEmu Server")
+                .font(short ? .title2.bold() : Brand.serifTitle)
+                .foregroundStyle(Brand.Colors.ink)
+                .multilineTextAlignment(.center)
             Text(instructions).foregroundStyle(.secondary).multilineTextAlignment(.center)
         }
-        .padding(.top, 24)
+        .padding(.top, short ? 0 : 24)
     }
+
+    private var short: Bool { sceneGeometry.capacity.isShort }
 
     private var instructions: String {
         #if os(iOS)
@@ -591,6 +598,7 @@ struct OnboardingView: View {
 
 #if os(iOS)
 struct QRScannerPanel: View {
+    @Environment(\.sceneGeometry) private var sceneGeometry
     let paused: Bool
     let onScan: (String) -> Void
     @State private var authorization = AVCaptureDevice.authorizationStatus(for: .video)
@@ -602,6 +610,7 @@ struct QRScannerPanel: View {
             } else if authorization == .authorized {
                 QRScannerView(paused: paused, onScan: onScan)
                     .aspectRatio(1, contentMode: .fit)
+                    .frame(maxWidth: sceneGeometry.capacity.isShort ? 160 : .infinity)
                     .clipShape(RoundedRectangle(cornerRadius: 18))
                     .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(.white.opacity(0.4), lineWidth: 2))
             } else if authorization == .notDetermined {
@@ -621,7 +630,7 @@ struct QRScannerPanel: View {
             Image(systemName: "qrcode.viewfinder").font(.system(size: 48)).foregroundStyle(.secondary)
             Text(text).foregroundStyle(.secondary).multilineTextAlignment(.center)
         }
-        .frame(maxWidth: .infinity, minHeight: 220)
+        .frame(maxWidth: .infinity, minHeight: sceneGeometry.capacity.isShort ? 112 : 220)
         .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 18))
     }
 }

@@ -18,14 +18,11 @@ final class ArtworkRevision {
 /// Cover art from the server (authenticated), cached on disk for offline use, with a generated fallback tile.
 struct CoverArt: View {
     @Environment(ServerSession.self) private var server
-    #if os(iOS)
-    @Environment(\.horizontalSizeClass) private var sizeClass
-    #endif
     let item: LibraryItem
     @State private var image: Image?
 
     var body: some View {
-        RoundedRectangle(cornerRadius: compact ? 10 : 14)
+        RoundedRectangle(cornerRadius: 12)
             .fill(Brand.Colors.card)
             .overlay {
                 LinearGradient(colors: ArtworkCache.palette(item.id).map { $0.opacity(0.22) },
@@ -37,27 +34,22 @@ struct CoverArt: View {
                     image.resizable().scaledToFit()
                         .padding(6)
                 } else {
-                    VStack(spacing: 8) {
-                        Image(systemName: "gamecontroller.fill").font(.system(size: compact ? 22 : 34))
-                        Text(item.title).font(compact ? .caption2.bold() : .caption.bold())
-                            .multilineTextAlignment(.center).lineLimit(3).padding(.horizontal, 8)
+                    ViewThatFits {
+                        VStack(spacing: 6) {
+                            Image(systemName: "gamecontroller.fill").font(.title2)
+                            Text(item.title).font(.caption2.bold())
+                                .multilineTextAlignment(.center).lineLimit(2).padding(.horizontal, 6)
+                        }
+                        Image(systemName: "gamecontroller.fill").font(.caption)
                     }
                     .foregroundStyle(Brand.Colors.ink2)
                 }
             }
-            .clipShape(RoundedRectangle(cornerRadius: compact ? 10 : 14))
-            .contentShape(RoundedRectangle(cornerRadius: compact ? 10 : 14))
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .contentShape(RoundedRectangle(cornerRadius: 12))
             .task(id: ArtworkCache.taskID(item.coverPath, server)) {
                 await ArtworkCache.load(item.coverPath, key: item.id, server: server) { image = $0 }
             }
-    }
-
-    private var compact: Bool {
-        #if os(iOS)
-        sizeClass == .compact
-        #else
-        false
-        #endif
     }
 }
 
