@@ -16,11 +16,12 @@ cat > "$temp_dir/devices.json" <<'JSON'
   "com.apple.CoreSimulator.SimRuntime.watchOS-26-2":[{"name":"Apple Watch Series 11 (46mm)","udid":"W"}]
 }}
 JSON
+sed '/"name":"iPhone Duo"/d' "$temp_dir/devices.json" > "$temp_dir/no-duo.json"
 
 failures=0
-run_case() { # name sdk expected-exit expected-output
+run_case() { # name sdk expected-exit expected-output [devices-json]
   local output status=0
-  output="$("$script" "$temp_dir/devices.json" "$2" 2>/dev/null)" || status=$?
+  output="$("$script" "${5:-$temp_dir/devices.json}" "$2" 2>/dev/null)" || status=$?
   if [ "$status" = "$3" ] && [ "$output" = "$4" ]; then
     echo "PASS: $1"
   else
@@ -34,6 +35,7 @@ run_case 'never picks a runtime newer than the SDK' 26.4 0 $'iphone=P262\nipad=T
 run_case 'compares versions numerically' 26.10 0 $'iphone=P2610\nipad=T2610'
 run_case 'uses the iOS 27.2 iPhone and iPad with Xcode 27.2' 27.2 0 $'iphone=P272\nipad=T272'
 run_case 'uses an older iPad runtime when only Duo is installed on iOS 27.1' 27.1 0 $'iphone=P271\nipad=T270'
+run_case 'fails when the SDK requires Duo but only older devices are available' 27.1 1 '' "$temp_dir/no-duo.json"
 run_case 'falls back to an older runtime' 18.6 0 $'iphone=P18\nipad=T18'
 run_case 'fails without an iPhone and iPad pair' 17.0 1 ''
 

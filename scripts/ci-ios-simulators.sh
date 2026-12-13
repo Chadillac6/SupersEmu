@@ -24,7 +24,7 @@ def pick(runtime, name, exact=False):
                  and (d["name"] == name if exact else d["name"].startswith(name))), None)
 for runtime in ios:
     if requires_duo and version(runtime) < (27, 1):
-        break
+        continue
     iphone = pick(runtime, "iPhone Duo", exact=True) if requires_duo else pick(runtime, "iPhone")
     ipad_runtime = next((r for r in ios if pick(r, "iPad")), runtime) if requires_duo else runtime
     ipad = pick(ipad_runtime, "iPad")
