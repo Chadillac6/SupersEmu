@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Prints iphone=<udid> and ipad=<udid> (for $GITHUB_OUTPUT) from the newest installed iOS runtime
+# Prints iphone=<udid> and ipad=<udid> (for $GITHUB_OUTPUT) from installed iOS runtimes
 # no newer than the selected Xcode's simulator SDK. SDKs with reserved regions require iPhone Duo.
 # Starts booting both devices so they are ready for the test run.
 #   scripts/ci-ios-simulators.sh [simctl-devices.json sdk-version]   # replaces simctl/xcrun (tests)
@@ -19,21 +19,23 @@ def version(runtime):
 sdk = tuple(int(part) for part in sys.argv[2].split(".")[:2])
 requires_duo = sdk >= (27, 1)
 ios = sorted((r for r in runtimes if version(r) and version(r) <= sdk), key=version, reverse=True)
+def pick(runtime, name, exact=False):
+    return next((d for d in runtimes[runtime] if d.get("isAvailable", True)
+                 and (d["name"] == name if exact else d["name"].startswith(name))), None)
 for runtime in ios:
     if requires_duo and version(runtime) < (27, 1):
-        continue
-    devices = [d for d in runtimes[runtime] if d.get("isAvailable", True)]
-    iphone = next((d for d in devices if d["name"] == "iPhone Duo"), None) if requires_duo else next(
-        (d for d in devices if d["name"].startswith("iPhone")), None)
-    ipad = next((d for d in devices if d["name"].startswith("iPad")), None)
+        break
+    iphone = pick(runtime, "iPhone Duo", exact=True) if requires_duo else pick(runtime, "iPhone")
+    ipad_runtime = next((r for r in ios if pick(r, "iPad")), runtime) if requires_duo else runtime
+    ipad = pick(ipad_runtime, "iPad")
     if iphone and ipad:
         print("iphone=" + iphone["udid"])
         print("ipad=" + ipad["udid"])
-        print(runtime + ": " + iphone["name"] + " and " + ipad["name"], file=sys.stderr)
+        print(runtime + ": " + iphone["name"] + "; " + ipad_runtime + ": " + ipad["name"], file=sys.stderr)
         break
 else:
     phone = "iPhone Duo" if requires_duo else "iPhone"
-    sys.exit(f"No compatible iOS runtime up to {sys.argv[2]} with both an {phone} and an iPad simulator")
+    sys.exit(f"No compatible {phone} and iPad simulators for SDK {sys.argv[2]}")
 ' "$devices" "$sdk")"
 echo "$picked"
 if [ $# -eq 0 ]; then
