@@ -107,16 +107,20 @@ final class GameInput {
     #endif
 
     /// What each port's core input should be this frame.
-    func outputs() -> [PadOutput] {
+    func outputs(includeTouch: Bool = true) -> [PadOutput] {
         var ports = Array(repeating: PadOutput(), count: Int(SEInputPortCount))
-        ports[0] = merge(InputMapper.output(for: touchState, layout: layout, bindings: layout.defaults),
-                         InputMapper.output(for: keyboardState, layout: layout, bindings: bindings(ControllerType.keyboard)))
+        let keyboard = InputMapper.output(for: keyboardState, layout: layout, bindings: bindings(ControllerType.keyboard))
+        ports[0] = includeTouch ? merge(touchOutput, keyboard) : keyboard
         for port in ports.indices {
             guard let controller = hub.controller(at: port) else { continue }
             let state = hub.state(of: controller, console: layout.system)
             ports[port] = merge(ports[port], InputMapper.output(for: state, layout: layout, bindings: bindings(controller.type)))
         }
         return ports
+    }
+
+    var touchOutput: PadOutput {
+        InputMapper.output(for: touchState, layout: layout, bindings: layout.defaults)
     }
 
     /// Every physical control held right now, by position; drives menus, hotkeys and remapping capture.

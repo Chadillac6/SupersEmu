@@ -61,6 +61,7 @@ final class EmulationLoop: @unchecked Sendable {
     private var audioStallBackoff = AudioStallBackoff()
     private var lastAudioCallbackCount: UInt64 = 0
     private var audioWasEnabled = false
+    private var checkpointProgress = CheckpointProgress()
 
     init(
         framesPerSecond: Double = 60,
@@ -165,6 +166,15 @@ final class EmulationLoop: @unchecked Sendable {
 
     func takeFrameImage() -> CGImage? { imageSlot.take() }
 
+    // These are called inside perform/performAsync work, on the same thread as runFrame.
+    func markCheckpointChanged() {
+        checkpointProgress.markChanged()
+    }
+
+    func writeCheckpoint<T>(_ write: () throws -> T) rethrows -> T? {
+        try checkpointProgress.save(write)
+    }
+
     func pacingMetrics() -> (catchUpFrames: Int, droppedFrames: Int)? {
         perform { [self] _ in (pacer.catchUpFrames, pacer.droppedFrames) }
     }
@@ -224,6 +234,7 @@ final class EmulationLoop: @unchecked Sendable {
                 runFrame(host)
                 frames.append((start, ProcessInfo.processInfo.systemUptime - start))
             }
+            if !frames.isEmpty { markCheckpointChanged() }
             for frame in frames where frame.1 > 0.05 {
                 diagnosticsLog?.appendEvent(String(format: "long-frame ms=%.0f during=none", frame.1 * 1_000))
             }

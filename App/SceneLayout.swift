@@ -51,6 +51,7 @@ final class ScenePostureSource {
     #endif
 
     @ObservationIgnored private var detector: DuoPostureDetector
+    @ObservationIgnored private var injectedURLPosture: ScenePosture?
     @ObservationIgnored private weak var window: UIWindow?
     private(set) var diagnostics: DisplayDiagnostics
     var posture: ScenePosture { diagnostics.posture }
@@ -85,9 +86,9 @@ final class ScenePostureSource {
         let deviceIdiom = UIDevice.current.userInterfaceIdiom
         let idiom = scene?.traitCollection.userInterfaceIdiom ?? deviceIdiom
         let wasDetected = detector.detectedDuoHardware
-        let posture = detector.evaluate(mode: mode, debugOverride: debugOverride, sceneSize: size,
-                                        screenSize: screen,
-                                        isPhoneIdiom: deviceIdiom == .phone && scene?.session.role == .windowApplication)
+        let posture = injectedURLPosture ?? detector.evaluate(
+            mode: mode, debugOverride: debugOverride, sceneSize: size, screenSize: screen,
+            isPhoneIdiom: deviceIdiom == .phone && scene?.session.role == .windowApplication)
         if !wasDetected, detector.detectedDuoHardware, Self.machineIdentifier != "unknown" {
             UserDefaults.standard.set(Self.machineIdentifier, forKey: Self.detectedMachineKey)
         }
@@ -108,6 +109,17 @@ final class ScenePostureSource {
         @unknown default: String(idiom.rawValue)
         }
     }
+
+    #if DEBUG
+    func inject(_ url: URL) {
+        guard url.scheme == "supersemu", url.host == "debug-posture",
+              let value = url.pathComponents.last else { return }
+        let next = ScenePosture.injected(from: value)
+        guard next != .unknown || value == "unknown" else { return }
+        injectedURLPosture = next
+        update()
+    }
+    #endif
 }
 #endif
 

@@ -1,23 +1,5 @@
 import Foundation
 
-enum ScenePosture: String {
-    case outer, unfoldedVertical, unfoldedHorizontal, unknown
-
-    var allowsGameLaunch: Bool { self != .outer }
-    var isUnfolded: Bool { self == .unfoldedVertical || self == .unfoldedHorizontal }
-
-    #if DEBUG
-    static func injected(from value: String?) -> Self {
-        switch value {
-        case "outer": .outer
-        case "vertical": .unfoldedVertical
-        case "horizontal": .unfoldedHorizontal
-        default: .unknown
-        }
-    }
-    #endif
-}
-
 enum DuoMode: String, CaseIterable, Identifiable {
     case auto, enabled, off
 
