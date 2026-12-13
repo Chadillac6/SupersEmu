@@ -67,6 +67,11 @@ final class SceneLayoutTests: XCTestCase {
 
         XCTAssertTrue(HalfFoldedLayout.isActive(posture: .halfFolded, enabled: false))
         XCTAssertTrue(HalfFoldedLayout.isActive(posture: .halfFolded, enabled: true))
+
+        for posture in [ScenePosture.unfoldedVertical, .unfoldedHorizontal, .halfFolded] {
+            XCTAssertFalse(HalfFoldedLayout.isActive(posture: posture, enabled: true, duoMode: .off))
+            XCTAssertFalse(HalfFoldedLayout.isActive(posture: posture, enabled: false, duoMode: .off))
+        }
     }
 
     func testHalfFoldedMetricsSplitsAroundPhysicalMidpointAndPreservesSafeAreas() {

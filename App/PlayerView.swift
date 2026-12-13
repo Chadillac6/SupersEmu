@@ -29,7 +29,7 @@ struct PlayerView: View {
             controllerActive: hub.controller(at: 0) != nil,
             hideWhenControllerConnected: hideTouchControls, hasTouchControls: true,
             posture: postureSource.posture, hasConnectedController: hub.hasConnectedController,
-            halfFoldedEnabled: halfFoldedMode)
+            halfFoldedEnabled: halfFoldedMode, duoMode: postureSource.mode)
         #else
         PlayerChrome.resolve(controllerActive: false, hideWhenControllerConnected: false, hasTouchControls: false)
         #endif
@@ -271,7 +271,7 @@ struct PlayerView: View {
             .accessibilityLabel("Controls")
             .accessibilityIdentifier("open-controls")
             #if os(iOS)
-            if isUnfolded {
+            if isUnfolded && postureSource.mode != .off {
                 Button { halfFoldedMode.toggle() } label: {
                     toolbarLabel(
                         "player.hud.half_fold".localizedString,

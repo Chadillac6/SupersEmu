@@ -63,6 +63,16 @@ final class PlayerChromeTests: XCTestCase {
         }
     }
 
+    func testDuoModeOffDisablesHalfFoldedEvenWhenEnabled() {
+        for posture in [ScenePosture.unfoldedVertical, .unfoldedHorizontal, .halfFolded] {
+            let chrome = PlayerChrome.resolve(
+                controllerActive: false, hideWhenControllerConnected: true,
+                hasTouchControls: true, posture: posture, hasConnectedController: false,
+                halfFoldedEnabled: true, duoMode: .off)
+            XCTAssertFalse(chrome.isHalfFolded)
+        }
+    }
+
     func testResolveControllerAndSettingGoesFullScreen() {
         let chrome = PlayerChrome.resolve(controllerActive: true, hideWhenControllerConnected: true, hasTouchControls: true)
         XCTAssertEqual(chrome, PlayerChrome(showsTouchControls: false, isFullScreen: true))

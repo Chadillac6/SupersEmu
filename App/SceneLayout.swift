@@ -31,9 +31,9 @@ enum HalfFoldedLayout {
         }
     }
 
-    /// Half-folded gameplay applies only on unfolded iPhone Duo postures, never on outer screen or ordinary devices.
-    static func isActive(posture: ScenePosture, enabled: Bool) -> Bool {
-        guard posture.isUnfolded else { return false }
+    /// Half-folded gameplay applies only on unfolded iPhone Duo postures when Duo mode isn't turned off.
+    static func isActive(posture: ScenePosture, enabled: Bool, duoMode: DuoMode = .auto) -> Bool {
+        guard duoMode != .off, posture.isUnfolded else { return false }
         return posture == .halfFolded || enabled
     }
 }

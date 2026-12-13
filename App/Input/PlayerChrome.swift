@@ -13,9 +13,9 @@ struct PlayerChrome: Equatable {
 
     static func resolve(controllerActive: Bool, hideWhenControllerConnected: Bool, hasTouchControls: Bool,
                         posture: ScenePosture = .unknown, hasConnectedController: Bool = false,
-                        halfFoldedEnabled: Bool = false) -> PlayerChrome {
+                        halfFoldedEnabled: Bool = false, duoMode: DuoMode = .auto) -> PlayerChrome {
         guard hasTouchControls else { return PlayerChrome(showsTouchControls: false, isFullScreen: false) }
-        let isHalfFolded = HalfFoldedLayout.isActive(posture: posture, enabled: halfFoldedEnabled)
+        let isHalfFolded = HalfFoldedLayout.isActive(posture: posture, enabled: halfFoldedEnabled, duoMode: duoMode)
         let hidesTouch = posture.isUnfolded ? hasConnectedController : controllerActive && hideWhenControllerConnected
         return PlayerChrome(showsTouchControls: !hidesTouch, isFullScreen: hidesTouch,
                             needsPlayerOneAssignment: posture.isUnfolded && hasConnectedController && !controllerActive,
