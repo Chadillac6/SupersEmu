@@ -645,11 +645,7 @@ final class GameSession {
 
     private func tick() {
         guard let host else { return }
-        if suppressHeldInput, input.sourceStates().allSatisfy({ state in
-            state.pressed.isEmpty && [state.leftStick, state.rightStick].allSatisfy {
-                abs($0.x) <= 0.15 && abs($0.y) <= 0.15
-            }
-        }) {
+        if suppressHeldInput, input.outputs(includeTouch: false).allSatisfy(\.isNeutralAfterSuspension) {
             suppressHeldInput = false
         }
         if !suppressHeldInput, menuHotkeyHeld() {
@@ -657,7 +653,9 @@ final class GameSession {
             openMenu()
             return
         }
-        let outputs = suppressHeldInput ? Array(repeating: PadOutput(), count: Int(SEInputPortCount)) : input.outputs()
+        let outputs = suppressHeldInput
+            ? [input.touchOutput] + Array(repeating: PadOutput(), count: Int(SEInputPortCount) - 1)
+            : input.outputs()
         let buttons = SEJoypadButtons(rawValue: outputs[0].buttons)
         if buttons.isSuperset(of: Self.discPickerChord) {
             if diskCount > 1, chordArmed {
@@ -760,6 +758,7 @@ final class GameSession {
             touchReset += 1
             suppressHeldInput = true
             hotkeyHeldSince = nil
+            hotkeyArmed = false
             overlayTimer?.invalidate()
             overlayTimer = nil
             pickerTimer?.invalidate()

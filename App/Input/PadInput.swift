@@ -91,6 +91,13 @@ struct PadOutput: Equatable, Sendable {
 
     func contains(_ button: RetroButton) -> Bool { buttons & button.mask != 0 }
 
+    var isNeutralAfterSuspension: Bool {
+        let deadzone = Int(0.15 * 32767)
+        return buttons == 0 && [leftStick, rightStick].allSatisfy {
+            abs(Int($0.x)) <= deadzone && abs(Int($0.y)) <= deadzone
+        }
+    }
+
     static func newlyPressedButtons(from previous: [Self], to current: [Self]) -> UInt32 {
         zip(previous, current).reduce(0) { result, port in
             result | (port.1.buttons & ~port.0.buttons)
