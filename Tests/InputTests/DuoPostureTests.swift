@@ -66,6 +66,16 @@ final class DuoPostureTests: XCTestCase {
                                          isPhoneIdiom: false, isPadIdiom: true), .outer)
     }
 
+    func testAutoRecognizesKnownDuoMachineOnFirstLaunchWithOuterSizedDisplay() {
+        let reportedScreen = CGSize(width: 667, height: 375)
+        var detector = DuoPostureDetector(machineIdentifier: "iPhone19,4")
+        XCTAssertTrue(detector.detectedDuoHardware)
+        XCTAssertEqual(detector.evaluate(mode: .auto, sceneSize: reportedScreen, screenSize: reportedScreen,
+                                         isPhoneIdiom: true), .outer)
+        XCTAssertEqual(detector.evaluate(mode: .off, sceneSize: reportedScreen, screenSize: reportedScreen,
+                                         isPhoneIdiom: true), .unknown)
+    }
+
     func testAutoRecognizesCrossIdiomBackingScreenTransitionsInEitherOrder() {
         var opening = DuoPostureDetector()
         XCTAssertEqual(opening.evaluate(mode: .auto, sceneSize: outer, screenSize: outer,

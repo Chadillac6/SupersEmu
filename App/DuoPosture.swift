@@ -14,6 +14,8 @@ enum DuoMode: String, CaseIterable, Identifiable {
 }
 
 struct DuoPostureDetector {
+    private static let knownDuoMachineIdentifiers: Set<String> = ["iPhone19,4"]
+
     private struct NormalizedScreenSize: Hashable {
         let shortSide: CGFloat
         let longSide: CGFloat
@@ -34,7 +36,7 @@ struct DuoPostureDetector {
     private(set) var detectedDuoHardware: Bool
 
     init(detectedDuoHardware: Bool = false, machineIdentifier: String = "unknown") {
-        self.detectedDuoHardware = detectedDuoHardware
+        self.detectedDuoHardware = detectedDuoHardware || Self.knownDuoMachineIdentifiers.contains(machineIdentifier)
         self.machineIdentifier = machineIdentifier
     }
 
