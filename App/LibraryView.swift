@@ -80,7 +80,7 @@ struct LibraryView: View {
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
-            .searchable(text: $query, prompt: "Search games")
+            .modifier(LibrarySearch(query: $query, short: sceneGeometry.capacity.isShort))
             .refreshable {
                 ArtworkCache.revalidateAll()
                 await server.refresh()
@@ -288,6 +288,35 @@ struct LibraryView: View {
         if server.isPaired, server.isOnline { return "Add games on your server, or import games you own (SNES, Game Boy, Game Boy Color, GBA, Genesis, Sega CD, 32X, PlayStation, N64) onto this device." }
         if server.isPaired { return "Nothing is downloaded yet. Connect to your server to download games." }
         return "Import games you own (SNES, Game Boy, Game Boy Color, GBA, Genesis, Sega CD, 32X, PlayStation, N64), or connect to your SupersEmu Server."
+    }
+}
+
+private struct LibrarySearch: ViewModifier {
+    @Binding var query: String
+    let short: Bool
+
+    func body(content: Content) -> some View {
+        if short {
+            content.safeAreaInset(edge: .bottom, spacing: 0) {
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass").accessibilityHidden(true)
+                    TextField("library.search.prompt".localized, text: $query)
+                        .submitLabel(.search)
+                    if !query.isEmpty {
+                        Button("library.search.clear".localized, systemImage: "xmark.circle.fill") { query = "" }
+                            .labelStyle(.iconOnly)
+                            .buttonStyle(.plain)
+                    }
+                }
+                .padding(8)
+                .background(Brand.Colors.surface, in: Capsule())
+                .padding(.horizontal, 20)
+                .padding(.vertical, 4)
+                .background(Brand.Colors.paper)
+            }
+        } else {
+            content.searchable(text: $query, prompt: "library.search.prompt".localized)
+        }
     }
 }
 

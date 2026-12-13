@@ -16,14 +16,16 @@ enum GameGridLayout {
 
 /// Logo wordmark, the console chips and the theme's brand stripe.
 struct SystemSelectorBar: View {
+    @Environment(\.sceneGeometry) private var sceneGeometry
     let theme: SystemTheme
     let systems: [SystemID]
     @Binding var selection: SystemID?
     let statusLine: String
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            if let system = theme.system {
+        let short = sceneGeometry.capacity.isShort
+        VStack(alignment: .leading, spacing: short ? 6 : 14) {
+            if !short, let system = theme.system {
                 HStack(spacing: 10) {
                     ThemeLogo(theme: theme, height: 38)
                         .accessibilityIdentifier("home-console-logo")
