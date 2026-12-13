@@ -8,9 +8,11 @@ struct PlayerView: View {
     @Environment(\.scenePhase) private var scenePhase
     #if os(iOS)
     @Environment(\.sceneGeometry) private var sceneGeometry
+    @Environment(ScenePostureSource.self) private var postureSource
     @AppStorage(PlayerChrome.hideTouchControlsKey) private var hideTouchControls = true
     @State private var hub = ControllerHub.shared
     @State private var playerWidth: CGFloat = 0
+    private var isUnfolded: Bool { postureSource.posture.isUnfolded }
     #endif
     @AppStorage(DiagnosticsSettings.Key.showPerformanceOverlay)
     private var showPerformanceOverlay = DiagnosticsSettings.Default.showPerformanceOverlay
@@ -25,7 +27,8 @@ struct PlayerView: View {
         #if os(iOS)
         PlayerChrome.resolve(
             controllerActive: hub.controller(at: 0) != nil,
-            hideWhenControllerConnected: hideTouchControls, hasTouchControls: true)
+            hideWhenControllerConnected: hideTouchControls, hasTouchControls: true,
+            posture: postureSource.posture, hasConnectedController: hub.hasConnectedController)
         #else
         PlayerChrome.resolve(controllerActive: false, hideWhenControllerConnected: false, hasTouchControls: false)
         #endif
@@ -38,7 +41,8 @@ struct PlayerView: View {
                 EmulatorScreen(session: session)
                     .accessibilityIdentifier("emulator-screen")
                     #if os(iOS)
-                    .ignoresSafeArea(edges: chrome.isFullScreen ? .all : [])
+                    .frame(maxWidth: isUnfolded ? .infinity : nil, maxHeight: isUnfolded ? .infinity : nil)
+                    .ignoresSafeArea(edges: !isUnfolded && chrome.isFullScreen ? .all : [])
                     #endif
                     .overlay(alignment: .topLeading) {
                         if showPerformanceOverlay {
@@ -60,12 +64,36 @@ struct PlayerView: View {
                     #endif
                 #if os(iOS)
                 if chrome.showsTouchControls {
-                    TouchControls(input: session.input, availableWidth: playerWidth > 0 ? playerWidth : 375)
-                        .containerRelativeFrame(.horizontal)
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                    if isUnfolded {
+                        let band = TouchControlSizing.unfoldedBand(
+                            layout: session.input.layout, posture: postureSource.posture,
+                            availableSize: sceneGeometry.usableBounds.size)
+                        TouchControls(input: session.input, availableWidth: sceneGeometry.usableBounds.width, band: band)
+                            .frame(height: band.size.height)
+                            .transition(.identity)
+                    } else {
+                        TouchControls(input: session.input, availableWidth: playerWidth > 0 ? playerWidth : 375)
+                            .containerRelativeFrame(.horizontal)
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                    }
                 }
                 #endif
             }
+            #if os(iOS)
+            .overlay(alignment: .bottomTrailing) {
+                if chrome.needsPlayerOneAssignment && !keepsTopBarUp {
+                    Button { session.openControls() } label: {
+                        Label("controls.players.assign_player_one".localized, systemImage: "gamecontroller")
+                            .font(.subheadline.weight(.semibold))
+                            .padding(12)
+                            .background(.black.opacity(0.8), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .padding(12)
+                    .accessibilityIdentifier("assign-player-one")
+                }
+            }
+            #endif
             .overlay(alignment: .top) {
                 if topBarAutoHide.isRevealed && session.pendingConflict == nil {
                     topBar
@@ -136,6 +164,7 @@ struct PlayerView: View {
         #if os(iOS)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
             playerWidth = width
+            guard !isUnfolded else { return }
             let requiredWidth = TouchControlSizing.requiredPortraitWidth(system: session.input.layout.system)
             let isCompactPortrait = sceneGeometry.usesPortraitTouchControls
             let scale = isCompactPortrait
@@ -146,6 +175,7 @@ struct PlayerView: View {
         .defersSystemGestures(on: .all)
         .persistentSystemOverlays(.hidden)
         .statusBarHidden(true)
+        .animation(isUnfolded ? nil : .easeInOut(duration: 0.25), value: chrome)
         #else
         .background(PlayerWindowReader(playerWindow: playerWindow))
         .onContinuousHover { phase in
@@ -154,8 +184,8 @@ struct PlayerView: View {
         .onChange(of: topBarAutoHide.isRevealed) { _, revealed in
             if revealed { playerWindow.showCursor() } else { playerWindow.hideCursorUntilMouseMoves() }
         }
-        #endif
         .animation(.easeInOut(duration: 0.25), value: chrome)
+        #endif
         .animation(.easeInOut(duration: 0.25), value: topBarAutoHide.isRevealed)
         .onChange(of: chrome.isFullScreen) { _, fullScreen in
             session.recordEvent("PlayerChrome full-screen \(fullScreen ? "on" : "off")")
@@ -454,6 +484,9 @@ struct InGameMenu: View {
 struct DisconnectPrompt: View {
     let session: GameSession
     let name: String
+    #if os(iOS)
+    @Environment(ScenePostureSource.self) private var postureSource
+    #endif
 
     private var reconnectedPort: Int? {
         guard let id = session.reconnectedControllerID else { return nil }
@@ -469,7 +502,7 @@ struct DisconnectPrompt: View {
                 if let port = reconnectedPort {
                     Text(String.localizedStringWithFormat("controls.disconnect.new_assignment".localizedString, port + 1))
                 } else {
-                    Text("\(name) disconnected. Reconnect it, or continue with \(Self.fallback).")
+                    fallbackMessage
                 }
             }
             .multilineTextAlignment(.center)
@@ -485,11 +518,17 @@ struct DisconnectPrompt: View {
         .accessibilityIdentifier("disconnect-prompt")
     }
 
-    #if os(iOS)
-    private static let fallback = "the touch controls"
-    #else
-    private static let fallback = "the keyboard"
-    #endif
+    private var fallbackMessage: Text {
+        #if os(iOS)
+        let fallback = "the touch controls"
+        if postureSource.posture.isUnfolded && ControllerHub.shared.hasConnectedController {
+            return Text(String.localizedStringWithFormat("controls.disconnect.continue_without_touch".localizedString, name))
+        }
+        #else
+        let fallback = "the keyboard"
+        #endif
+        return Text("\(name) disconnected. Reconnect it, or continue with \(fallback).")
+    }
 }
 
 #if os(macOS)

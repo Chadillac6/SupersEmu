@@ -7,6 +7,9 @@
 "controls.players.usb_help" = "USB: Plug in a supported controller using a data cable or adapter.";
 "controls.players.assignment_help" = "Choose a controller for each player. Choosing another player’s controller swaps their assignments. Games may support fewer players.";
 "controls.touch.hide_with_player_one" = "Hide on-screen controls when Player 1 has a controller";
+"controls.touch.unfolded_policy" = "When unfolded, touch controls are shown below the game only when no controller is connected.";
+"controls.players.assign_player_one" = "Assign Player 1";
+"controls.disconnect.continue_without_touch" = "%@ disconnected. Reconnect it, or choose Continue to dismiss this message.";
 "controls.mapping.title" = "Button Mapping";
 "controls.mapping.shared_by_model" = "Controllers of the same model share button mappings.";
 "controls.disconnect.connected" = "Controller connected";

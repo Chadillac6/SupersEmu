@@ -24,6 +24,7 @@ struct ControlsView: View {
     @State private var keyMonitor: Any?
     #endif
     #if os(iOS)
+    @Environment(ScenePostureSource.self) private var postureSource
     @AppStorage(PlayerChrome.hideTouchControlsKey) private var hideTouchControls = true
     #endif
     @Environment(\.dismiss) private var dismiss
@@ -52,11 +53,17 @@ struct ControlsView: View {
         Form {
             playerAssignments
             #if os(iOS)
-            Section {
-                Toggle("controls.touch.hide_with_player_one".localized, isOn: $hideTouchControls)
-                    .accessibilityIdentifier("controls-hide-touch-with-controller")
-            } footer: {
-                Text("The game fills the screen. Tap the game any time to show the toolbar.")
+            if postureSource.posture.isUnfolded {
+                Section {
+                    Text("controls.touch.unfolded_policy".localized)
+                }
+            } else {
+                Section {
+                    Toggle("controls.touch.hide_with_player_one".localized, isOn: $hideTouchControls)
+                        .accessibilityIdentifier("controls-hide-touch-with-controller")
+                } footer: {
+                    Text("The game fills the screen. Tap the game any time to show the toolbar.")
+                }
             }
             #endif
             Section {

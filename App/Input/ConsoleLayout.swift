@@ -50,6 +50,31 @@ struct ConsoleLayout: Equatable, Sendable {
 
     func control(_ id: String) -> ConsoleControl? { controls.first { $0.id == id } }
 
+    var unfoldedTouchClusters: [[UnfoldedTouchCluster]] {
+        let dpad = UnfoldedTouchCluster.dpad
+        let stick = UnfoldedTouchCluster.stick
+        let start = UnfoldedTouchCluster.pills([["Start"]])
+        let selectStart = ["Select", "Start"]
+        switch system.controlFamily {
+        case .snes:
+            return [[dpad], [.pills([["L", "R"], selectStart])], [.diamond(["X", "Y", "A", "B"])]]
+        case .handheld:
+            let rows = system == .gba ? [["L", "R"], selectStart] : [selectStart]
+            return [[dpad], [.pills(rows)], [.buttons([["B", "A"]])]]
+        case .sega:
+            return [[dpad], [.pills([["Mode", "Start"]])], [.buttons([["X", "Y", "Z"], ["A", "B", "C"]])]]
+        case .psx, .ps2:
+            return [[dpad], [.pills([["L1", "R1"], ["L2", "R2"], ["L3", "R3"], selectStart])],
+                    [.diamond(["Triangle", "Square", "Circle", "Cross"])]]
+        case .n64:
+            return [[stick, dpad], [.pills([["L", "R"], ["Z"], ["Start"]])],
+                    [.cButtons, .buttons([["B", "A"]])]]
+        case .dreamcast:
+            return [[stick, dpad], [.pills([["L Trigger", "R Trigger"]]), start],
+                    [.diamond(["Y", "X", "B", "A"])]]
+        }
+    }
+
     /// Order of the Controls screen's console picker.
     static let systems: [SystemID] = [.snes, .genesis, .n64, .psx, .dreamcast, .ps2, .gba, .gb, .gbc, .segacd, .sega32x]
 
@@ -156,5 +181,20 @@ struct ConsoleLayout: Equatable, Sendable {
     private static func analog(_ id: String, _ stick: ConsoleControl.AnalogStick, _ direction: ConsoleControl.StickDirection,
                                _ input: PadInput) -> ConsoleControl {
         ConsoleControl(id: id, output: .analog(stick, direction), defaultInput: input)
+    }
+}
+
+enum UnfoldedTouchCluster: Equatable {
+    case dpad, stick, cButtons
+    case pills([[String]]), buttons([[String]]), diamond([String])
+
+    var rows: [[String]] {
+        switch self {
+        case .dpad: [["Up", "Down", "Left", "Right"]]
+        case .stick: [["Stick Up", "Stick Down", "Stick Left", "Stick Right"]]
+        case .cButtons: [["C-Up"], ["C-Left", "C-Right"], ["C-Down"]]
+        case .pills(let rows), .buttons(let rows): rows
+        case .diamond(let controls): [[controls[0]], [controls[1], controls[2]], [controls[3]]]
+        }
     }
 }

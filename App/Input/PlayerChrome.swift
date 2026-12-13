@@ -1,21 +1,21 @@
 import Foundation
 import Observation
 
-/// How the player screen is laid out. On iOS a player 1 gamepad replaces the touch controls
-/// and the game also fills the area they used. The top bar always floats over the game (`TopBarAutoHide`).
+/// How the player screen is laid out. The top bar always floats over the game (`TopBarAutoHide`).
 struct PlayerChrome: Equatable {
     var showsTouchControls: Bool
     var isFullScreen: Bool
+    var needsPlayerOneAssignment = false
 
     /// UserDefaults/AppStorage key for the setting; default true.
     static let hideTouchControlsKey = "hideTouchControlsWithController"
 
-    static func resolve(controllerActive: Bool, hideWhenControllerConnected: Bool, hasTouchControls: Bool) -> PlayerChrome {
+    static func resolve(controllerActive: Bool, hideWhenControllerConnected: Bool, hasTouchControls: Bool,
+                        posture: ScenePosture = .unknown, hasConnectedController: Bool = false) -> PlayerChrome {
         guard hasTouchControls else { return PlayerChrome(showsTouchControls: false, isFullScreen: false) }
-        if controllerActive && hideWhenControllerConnected {
-            return PlayerChrome(showsTouchControls: false, isFullScreen: true)
-        }
-        return PlayerChrome(showsTouchControls: true, isFullScreen: false)
+        let hidesTouch = posture.isUnfolded ? hasConnectedController : controllerActive && hideWhenControllerConnected
+        return PlayerChrome(showsTouchControls: !hidesTouch, isFullScreen: hidesTouch,
+                            needsPlayerOneAssignment: posture.isUnfolded && hasConnectedController && !controllerActive)
     }
 }
 

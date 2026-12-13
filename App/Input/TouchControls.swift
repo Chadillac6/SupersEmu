@@ -15,6 +15,7 @@ private final class TouchPadModel {
 struct TouchControls: View {
     let input: GameInput
     let availableWidth: CGFloat
+    var band: TouchControlSizing.UnfoldedBand?
     @Environment(\.sceneGeometry) private var sceneGeometry
     @State private var model = TouchPadModel()
     @State private var frames: [String: CGRect] = [:]
@@ -34,22 +35,83 @@ struct TouchControls: View {
 
     var body: some View {
         Group {
-            if isCompactPortrait {
+            if let band {
+                if band.scale > 0 {
+                    unfoldedLayout(band)
+                        .padding(.horizontal, TouchControlSizing.UnfoldedBand.horizontalInset)
+                        .padding(.vertical, TouchControlSizing.UnfoldedBand.verticalInset)
+                }
+            } else if isCompactPortrait {
                 portraitLayout(scale: scale)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
             } else {
                 landscapeLayout
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 12)
             }
         }
-        .padding(.horizontal, isCompactPortrait ? 12 : 10)
-        .padding(.vertical, isCompactPortrait ? 8 : 12)
         .frame(maxWidth: .infinity)
         .coordinateSpace(name: Self.coordinateSpace)
         .overlay {
-            TouchPadSurface(input: input, model: model, zones: touchZones)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            GeometryReader { geometry in
+                TouchPadSurface(input: input, model: model, zones: touchZones, frame: geometry.frame(in: .global))
+            }
         }
         .onPreferenceChange(TouchZoneFramesKey.self) { frames = $0 }
     }
+
+    private func unfoldedLayout(_ band: TouchControlSizing.UnfoldedBand) -> some View {
+        typealias Band = TouchControlSizing.UnfoldedBand
+        return HStack(spacing: 0) {
+            ForEach(band.groups.indices, id: \.self) { index in
+                if index > 0 { Spacer(minLength: Band.groupGap * band.scale) }
+                let layout = band.arrangesGroupsHorizontally
+                    ? AnyLayout(HStackLayout(spacing: Band.gap * band.scale))
+                    : AnyLayout(VStackLayout(spacing: Band.gap * band.scale))
+                layout {
+                    ForEach(band.groups[index].indices, id: \.self) { cluster in
+                        unfoldedCluster(band.groups[index][cluster], scale: band.scale)
+                    }
+                }
+                .fixedSize()
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func unfoldedCluster(_ cluster: UnfoldedTouchCluster, scale: CGFloat) -> some View {
+        let size = TouchControlSizing.unfoldedControlSize(in: cluster)
+        let gap = TouchControlSizing.UnfoldedBand.gap * scale
+        switch cluster {
+        case .dpad:
+            portraitDpad(scale: size.width * scale / 156)
+        case .stick:
+            analogStick(radius: size.width * scale / 2, containsThumb: true)
+        default:
+            let rows = cluster.rows
+            VStack(spacing: gap) {
+                ForEach(rows.indices, id: \.self) { row in
+                    HStack(spacing: gap) {
+                        ForEach(rows[row], id: \.self) { id in
+                            let label = Self.unfoldedSymbols[id]
+                            if case .pills = cluster {
+                                pill(id, label: label, width: size.width * scale, height: size.height * scale)
+                            } else {
+                                pad(id, label: label, size: size.width * scale)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private static let unfoldedSymbols = [
+        "Triangle": "△", "Square": "□", "Circle": "○", "Cross": "✕",
+        "C-Up": "▲", "C-Left": "◀", "C-Right": "▶", "C-Down": "▼",
+        "L Trigger": "L", "R Trigger": "R",
+    ]
 
     private var touchZones: [TouchZone] {
         frames.compactMap { entry in
@@ -379,15 +441,17 @@ struct TouchControls: View {
             .accessibilityIdentifier("pad-\(control)")
     }
 
-    private func analogStick(radius: CGFloat) -> some View {
-        ZStack {
+    private func analogStick(radius: CGFloat, containsThumb: Bool = false) -> some View {
+        let thumbRadius = radius * 0.36
+        let travel = containsThumb ? radius - thumbRadius : radius
+        return ZStack {
             Circle()
                 .fill(.white.opacity(0.12))
                 .frame(width: radius * 2, height: radius * 2)
             Circle()
                 .fill(.white.opacity(model.pressed.contains("Stick") ? 0.45 : 0.25))
-                .frame(width: radius * 0.72, height: radius * 0.72)
-                .offset(x: CGFloat(model.stick.x) * radius, y: -CGFloat(model.stick.y) * radius)
+                .frame(width: thumbRadius * 2, height: thumbRadius * 2)
+                .offset(x: CGFloat(model.stick.x) * travel, y: -CGFloat(model.stick.y) * travel)
         }
         .frame(width: radius * 2, height: radius * 2)
         .background(zoneFrame("Stick"))
@@ -417,30 +481,29 @@ private struct TouchPadSurface: UIViewRepresentable {
     let input: GameInput
     let model: TouchPadModel
     let zones: [TouchZone]
+    let frame: CGRect
 
     func makeUIView(context: Context) -> TouchPadSurfaceView {
         let view = TouchPadSurfaceView()
-        view.configure(input: input, model: model, zones: zones)
+        view.configure(input: input, model: model, zones: zones, frame: frame)
         return view
     }
 
     func updateUIView(_ view: TouchPadSurfaceView, context: Context) {
-        view.configure(input: input, model: model, zones: zones)
+        view.configure(input: input, model: model, zones: zones, frame: frame)
+    }
+
+    static func dismantleUIView(_ view: TouchPadSurfaceView, coordinator: ()) {
+        view.cancelTouches()
     }
 }
 
 @MainActor
 private final class TouchPadSurfaceView: UIView {
-    private struct ActiveTouch {
-        var point: CGPoint
-        let ownsStick: Bool
-    }
-
     private var input: GameInput?
     private var model: TouchPadModel?
-    private var zones: [TouchZone] = []
-    private var activeTouches: [ObjectIdentifier: ActiveTouch] = [:]
-    private var touchOrder: [ObjectIdentifier] = []
+    private var contacts = TouchContacts<ObjectIdentifier>()
+    private var surfaceFrame: CGRect?
     private let feedback = UIImpactFeedbackGenerator(style: .light)
 
     override init(frame: CGRect) {
@@ -453,43 +516,38 @@ private final class TouchPadSurfaceView: UIView {
         fatalError("init(coder:) is not supported")
     }
 
-    func configure(input: GameInput, model: TouchPadModel, zones: [TouchZone]) {
+    func configure(input: GameInput, model: TouchPadModel, zones: [TouchZone], frame: CGRect) {
+        if self.input !== input || surfaceFrame != frame { cancelTouches() }
         self.input = input
         self.model = model
-        guard !zonesMatch(self.zones, zones) else { return }
-        self.zones = zones
-        updateState()
+        surfaceFrame = frame
+        if contacts.updateZones(zones) { updateState() }
     }
 
-    private func zonesMatch(_ lhs: [TouchZone], _ rhs: [TouchZone]) -> Bool {
-        lhs.count == rhs.count && lhs.allSatisfy { rhs.contains($0) }
-    }
-
-    /// Removed from the window (e.g. a controller took over): drop held touches so inputs don't stick.
     override func didMoveToWindow() {
         super.didMoveToWindow()
         if window == nil {
-            activeTouches.removeAll()
-            touchOrder.removeAll()
-            updateState()
+            surfaceFrame = nil
+            cancelTouches()
         }
+    }
+
+    func cancelTouches() {
+        contacts.cancel()
+        updateState()
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         feedback.prepare()
         for touch in touches {
-            let identifier = ObjectIdentifier(touch)
-            let point = touch.location(in: self)
-            activeTouches[identifier] = ActiveTouch(point: point, ownsStick: TouchZones.stickZone(at: point, zones: zones) != nil)
-            touchOrder.append(identifier)
+            contacts.begin(ObjectIdentifier(touch), at: touch.location(in: self))
         }
         updateState()
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
         for touch in touches {
-            let identifier = ObjectIdentifier(touch)
-            activeTouches[identifier]?.point = touch.location(in: self)
+            contacts.move(ObjectIdentifier(touch), to: touch.location(in: self))
         }
         updateState()
     }
@@ -506,27 +564,13 @@ private final class TouchPadSurfaceView: UIView {
 
     private func remove(_ touches: Set<UITouch>) {
         for touch in touches {
-            let identifier = ObjectIdentifier(touch)
-            activeTouches.removeValue(forKey: identifier)
-            touchOrder.removeAll { $0 == identifier }
+            contacts.end(ObjectIdentifier(touch))
         }
     }
 
     private func updateState() {
         guard let input, let model else { return }
-        var pressed = Set<String>()
-        var stick = SIMD2<Float>.zero
-        for identifier in touchOrder {
-            guard let touch = activeTouches[identifier] else { continue }
-            if touch.ownsStick {
-                pressed.insert("Stick")
-                if stick == .zero, let zone = zones.first(where: { $0.kind == .stick }) {
-                    stick = TouchZones.stickVector(at: touch.point, zone: zone)
-                }
-            } else {
-                pressed.formUnion(TouchZones.controls(at: touch.point, zones: zones).subtracting(["Stick"]))
-            }
-        }
+        let (pressed, stick) = contacts.state
         let newlyPressed = pressed.subtracting(model.pressed)
         let padInputs = Set(pressed.compactMap { input.layout.control($0)?.defaultInput })
         let touchState = PadState(pressed: padInputs, leftStick: stick)
