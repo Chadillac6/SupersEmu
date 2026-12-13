@@ -18,13 +18,16 @@ struct GameDetailView: View {
     @State private var remoteProgress: RemoteProgress?
     @State private var isConfirmingStartOver = false
     @State private var isShowingCheats = false
+    @State private var containerWidth: CGFloat = 0
 
     var body: some View {
         let layout = detailLayout
+        let effectiveWidth = containerWidth > 0 ? containerWidth : sceneGeometry.usableBounds.width
+        let showSideBySide = layout.usesSideBySideDetail && effectiveWidth >= 560
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                if layout.usesSideBySideDetail {
-                    sideBySideTop(layout: layout)
+                if showSideBySide {
+                    sideBySideTop(layout: layout, containerWidth: effectiveWidth)
                         .padding(contentPadding)
                     Rectangle()
                         .fill(Brand.Colors.line)
@@ -49,6 +52,7 @@ struct GameDetailView: View {
             }
         }
         .background(Brand.Colors.paper.ignoresSafeArea())
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { containerWidth = $0 }
         #if os(macOS)
         .frame(minWidth: 360, idealWidth: 680, minHeight: 360, idealHeight: 760)
         #endif
@@ -133,10 +137,14 @@ struct GameDetailView: View {
         }
     }
 
-    private func sideBySideTop(layout: DuoHomeLayout) -> some View {
-        let totalWidth = max(0, sceneGeometry.usableBounds.width - contentPadding * 2)
+    private func sideBySideTop(layout: DuoHomeLayout, containerWidth: CGFloat) -> some View {
+        let available = max(0, containerWidth - contentPadding * 2)
         let gap: CGFloat = 24
-        let artWidth = totalWidth > 0 ? max(240, (totalWidth - gap) * layout.detailArtWidthFraction) : 340
+        let minActionWidth: CGFloat = 200
+        let maxArtWidth = max(180, available - gap - minActionWidth)
+        let artWidth = available > 0
+            ? min(max(180, (available - gap) * layout.detailArtWidthFraction), maxArtWidth)
+            : 280
         return HStack(alignment: .top, spacing: gap) {
             WideArt(item: item)
                 .aspectRatio(4 / 3, contentMode: .fill)
