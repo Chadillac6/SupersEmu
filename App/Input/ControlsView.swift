@@ -2,6 +2,8 @@ import SwiftUI
 import SupersEmuKit
 #if os(macOS)
 import AppKit
+#elseif os(iOS)
+import UIKit
 #endif
 
 /// Remapping: pick a console control, press the physical input for it, or reset to defaults.
@@ -26,6 +28,7 @@ struct ControlsView: View {
     #if os(iOS)
     @Environment(ScenePostureSource.self) private var postureSource
     @AppStorage(PlayerChrome.hideTouchControlsKey) private var hideTouchControls = true
+    @State private var copiedDisplayDiagnostics = false
     #endif
     @Environment(\.dismiss) private var dismiss
 
@@ -51,6 +54,9 @@ struct ControlsView: View {
 
     var body: some View {
         Form {
+            #if os(iOS)
+            if fixedSystem == nil { duoSettings }
+            #endif
             playerAssignments
             #if os(iOS)
             if postureSource.posture.isUnfolded {
@@ -146,6 +152,44 @@ struct ControlsView: View {
         .frame(minWidth: 460, minHeight: 520)
         #endif
     }
+
+    #if os(iOS)
+    private var duoSettings: some View {
+        @Bindable var postureSource = postureSource
+        return Section("iPhone Duo") {
+            Picker("iPhone Duo Mode", selection: $postureSource.mode) {
+                ForEach(DuoMode.allCases) { mode in
+                    Text(mode.title).tag(mode)
+                }
+            }
+            .accessibilityIdentifier("settings-duo-mode")
+
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text("Display Diagnostics")
+                    Spacer()
+                    Button(copiedDisplayDiagnostics ? "Copied" : "Copy") {
+                        UIPasteboard.general.string = postureSource.diagnostics.summaryText
+                        copiedDisplayDiagnostics = true
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityIdentifier("settings-duo-diagnostics-copy")
+                }
+                Text(verbatim: postureSource.diagnostics.summaryText)
+                    .font(.caption.monospaced())
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("settings-duo-diagnostics")
+            }
+            .task(id: copiedDisplayDiagnostics) {
+                guard copiedDisplayDiagnostics else { return }
+                do {
+                    try await Task.sleep(for: .seconds(2))
+                    copiedDisplayDiagnostics = false
+                } catch { }
+            }
+        }
+    }
+    #endif
 
     private var playerAssignments: some View {
         Section {

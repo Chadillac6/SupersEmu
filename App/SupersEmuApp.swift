@@ -1,5 +1,8 @@
 import SupersEmuKit
 import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
 
 @main
 struct SupersEmuApp: App {
@@ -58,6 +61,7 @@ struct SupersEmuApp: App {
 private struct IOSSceneLayout<Content: View>: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @Environment(\.scenePhase) private var scenePhase
     @State private var postureSource = ScenePostureSource()
     @State private var windowGeometry = SceneGeometry()
     @ViewBuilder let content: () -> Content
@@ -73,9 +77,54 @@ private struct IOSSceneLayout<Content: View>: View {
                 Color.clear
                     .onGeometryChange(for: SceneGeometry.self) { proxy in
                         SceneGeometry(usableSize: proxy.size, safeAreaInsets: proxy.safeAreaInsets)
-                    } action: { windowGeometry = $0 }
+                    } action: {
+                        windowGeometry = $0
+                        postureSource.update(sceneSize: $0.usableBounds.size)
+                    }
                     .ignoresSafeArea(.keyboard, edges: .bottom)
             }
+            .background {
+                SceneWindowReader(onChange: postureSource.attach(to:))
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIScreen.modeDidChangeNotification)) { _ in
+                postureSource.update()
+            }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active { postureSource.update() }
+            }
+    }
+}
+
+private struct SceneWindowReader: UIViewRepresentable {
+    let onChange: (UIWindow?) -> Void
+
+    func makeUIView(context: Context) -> WindowView {
+        WindowView(onChange: onChange)
+    }
+
+    func updateUIView(_ view: WindowView, context: Context) {
+        view.onChange = onChange
+    }
+
+    final class WindowView: UIView {
+        var onChange: (UIWindow?) -> Void
+
+        init(onChange: @escaping (UIWindow?) -> Void) {
+            self.onChange = onChange
+            super.init(frame: .zero)
+        }
+
+        required init?(coder: NSCoder) { nil }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                onChange(window)
+            }
+        }
     }
 }
 #endif
