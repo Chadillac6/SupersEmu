@@ -19,7 +19,7 @@ jobs="$(gh api --paginate --slurp "repos/$repo/actions/runs/$run_id/attempts/$at
 failed_jobs="$(jq -r '
   .[].jobs[] | select(.conclusion != "success" and .conclusion != "skipped") |
   if .conclusion == "cancelled" and .runner_id == 0 and .steps == []
-     and any(.labels[]; startswith("macos-")) then .id
+     and any(.labels[]; startswith("macos-") or . == "xcode-27") then .id
   elif .name == "Mac and server checks" and .conclusion == "failure"
      and any(.labels[]; startswith("ubuntu-")) then empty
   else "other"
