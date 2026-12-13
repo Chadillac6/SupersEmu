@@ -67,7 +67,7 @@ struct PlayerView: View {
                 #endif
             }
             .overlay(alignment: .top) {
-                if topBarAutoHide.isRevealed {
+                if topBarAutoHide.isRevealed && session.pendingConflict == nil {
                     topBar
                         .onHover { isPointerOnTopBar = $0 }
                         .transition(.move(edge: .top).combined(with: .opacity))
@@ -98,7 +98,11 @@ struct PlayerView: View {
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
             if let conflict = session.pendingConflict {
-                SaveConflictPrompt(conflict: conflict) { session.resolveConflict($0) }
+                VStack(spacing: 0) {
+                    topBar
+                    SaveConflictPrompt(conflict: conflict) { session.resolveConflict($0) }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
             } else if session.isSyncing {
                 ProgressView("Checking for newer saves…")
                     .padding(24)
