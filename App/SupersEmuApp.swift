@@ -59,16 +59,23 @@ private struct IOSSceneLayout<Content: View>: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @State private var postureSource = ScenePostureSource()
+    @State private var windowGeometry = SceneGeometry()
     @ViewBuilder let content: () -> Content
 
     var body: some View {
-        GeometryReader { proxy in
-            content()
-                .environment(\.sceneGeometry, SceneGeometry(
-                    usableSize: proxy.size, safeAreaInsets: proxy.safeAreaInsets,
-                    horizontalSizeClass: horizontalSizeClass, verticalSizeClass: verticalSizeClass))
-                .environment(postureSource)
-        }
+        content()
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .environment(\.sceneGeometry, SceneGeometry(
+                usableSize: windowGeometry.usableBounds.size, safeAreaInsets: windowGeometry.safeAreaInsets,
+                horizontalSizeClass: horizontalSizeClass, verticalSizeClass: verticalSizeClass))
+            .environment(postureSource)
+            .background {
+                Color.clear
+                    .onGeometryChange(for: SceneGeometry.self) { proxy in
+                        SceneGeometry(usableSize: proxy.size, safeAreaInsets: proxy.safeAreaInsets)
+                    } action: { windowGeometry = $0 }
+                    .ignoresSafeArea(.keyboard, edges: .bottom)
+            }
     }
 }
 #endif
