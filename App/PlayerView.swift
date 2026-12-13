@@ -9,6 +9,7 @@ struct PlayerView: View {
     @Environment(\.sceneGeometry) private var sceneGeometry
     @Environment(ScenePostureSource.self) private var postureSource
     @AppStorage(PlayerChrome.hideTouchControlsKey) private var hideTouchControls = true
+    @AppStorage(HalfFoldedLayout.settingKey) private var halfFoldedMode = false
     @State private var hub = ControllerHub.shared
     @State private var playerWidth: CGFloat = 0
     private var isUnfolded: Bool { postureSource.posture.isUnfolded }
@@ -27,7 +28,8 @@ struct PlayerView: View {
         PlayerChrome.resolve(
             controllerActive: hub.controller(at: 0) != nil,
             hideWhenControllerConnected: hideTouchControls, hasTouchControls: true,
-            posture: postureSource.posture, hasConnectedController: hub.hasConnectedController)
+            posture: postureSource.posture, hasConnectedController: hub.hasConnectedController,
+            halfFoldedEnabled: halfFoldedMode, duoMode: postureSource.mode)
         #else
         PlayerChrome.resolve(controllerActive: false, hideWhenControllerConnected: false, hasTouchControls: false)
         #endif
@@ -37,48 +39,15 @@ struct PlayerView: View {
         @Bindable var session = session
         ZStack {
             Color.black.ignoresSafeArea()
-            VStack(spacing: 0) {
-                EmulatorScreen(session: session)
-                    .accessibilityIdentifier("emulator-screen")
-                    #if os(iOS)
-                    .frame(maxWidth: isUnfolded ? .infinity : nil, maxHeight: isUnfolded ? .infinity : nil)
-                    .ignoresSafeArea(edges: !isUnfolded && chrome.isFullScreen ? .all : [])
-                    #endif
-                    .overlay(alignment: .topLeading) {
-                        if showPerformanceOverlay {
-                            Text(performanceOverlayText)
-                                .font(.system(.caption, design: .monospaced))
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 7)
-                                .background(.black.opacity(0.58), in: Capsule())
-                                .accessibilityIdentifier("performance-overlay")
-                                .padding(.top, 8)
-                                .padding(.leading, 8)
-                                .allowsHitTesting(false)
-                        }
-                    }
-                    #if os(iOS)
-                    .contentShape(Rectangle())
-                    .onTapGesture { topBarAutoHide.toggle() }
-                    #endif
+            Group {
                 #if os(iOS)
-                if chrome.showsTouchControls {
-                    if isUnfolded {
-                        let band = TouchControlSizing.unfoldedBand(
-                            layout: session.input.layout, posture: postureSource.posture,
-                            availableSize: sceneGeometry.usableBounds.size)
-                        TouchControls(input: session.input, availableWidth: sceneGeometry.usableBounds.width,
-                                      band: band, touchReset: session.touchReset)
-                            .frame(height: band.size.height)
-                            .transition(.identity)
-                    } else {
-                        TouchControls(input: session.input, availableWidth: playerWidth > 0 ? playerWidth : 375,
-                                      touchReset: session.touchReset)
-                            .containerRelativeFrame(.horizontal)
-                            .transition(.move(edge: .bottom).combined(with: .opacity))
-                    }
+                if chrome.isHalfFolded {
+                    halfFoldedBody
+                } else {
+                    standardBody
                 }
+                #else
+                standardBody
                 #endif
             }
             #if os(iOS)
@@ -301,6 +270,22 @@ struct PlayerView: View {
             .disabled(session.isSyncing || session.pendingConflict != nil)
             .accessibilityLabel("Controls")
             .accessibilityIdentifier("open-controls")
+            #if os(iOS)
+            if isUnfolded && postureSource.mode != .off {
+                Button { halfFoldedMode.toggle() } label: {
+                    toolbarLabel(
+                        "player.hud.half_fold".localizedString,
+                        systemImage: chrome.isHalfFolded ? "rectangle.split.1x2.fill" : "rectangle.split.1x2",
+                        compact: compact)
+                }
+                .fixedSize()
+                .foregroundStyle(chrome.isHalfFolded ? Brand.Colors.redText : .white)
+                .disabled(session.isSyncing || session.pendingConflict != nil || postureSource.posture.isHalfFolded)
+                .accessibilityLabel("controls.duo.half_folded".localized)
+                .accessibilityValue(chrome.isHalfFolded ? "On" : "Off")
+                .accessibilityIdentifier("toggle-half-fold")
+            }
+            #endif
             Button { session.openSaveSlots(preferEmpty: true) } label: {
                 toolbarLabel("Save", systemImage: "square.and.arrow.down", compact: compact)
             }
@@ -343,6 +328,137 @@ struct PlayerView: View {
             Label(title, systemImage: systemImage)
         }
     }
+
+    private var screenView: some View {
+        EmulatorScreen(session: session)
+            .accessibilityIdentifier("emulator-screen")
+            .overlay(alignment: .topLeading) {
+                if showPerformanceOverlay {
+                    Text(performanceOverlayText)
+                        .font(.system(.caption, design: .monospaced))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 7)
+                        .background(.black.opacity(0.58), in: Capsule())
+                        .accessibilityIdentifier("performance-overlay")
+                        .padding(.top, 8)
+                        .padding(.leading, 8)
+                        .allowsHitTesting(false)
+                }
+            }
+            #if os(iOS)
+            .contentShape(Rectangle())
+            .onTapGesture { topBarAutoHide.toggle() }
+            #endif
+    }
+
+    private var standardBody: some View {
+        VStack(spacing: 0) {
+            screenView
+                #if os(iOS)
+                .frame(maxWidth: isUnfolded ? .infinity : nil, maxHeight: isUnfolded ? .infinity : nil)
+                .ignoresSafeArea(edges: !isUnfolded && chrome.isFullScreen ? .all : [])
+                #endif
+            #if os(iOS)
+            if chrome.showsTouchControls {
+                if isUnfolded {
+                    let band = TouchControlSizing.unfoldedBand(
+                        layout: session.input.layout, posture: postureSource.posture,
+                        availableSize: sceneGeometry.usableBounds.size)
+                    TouchControls(input: session.input, availableWidth: sceneGeometry.usableBounds.width,
+                                  band: band, touchReset: session.touchReset)
+                        .frame(height: band.size.height)
+                        .transition(.identity)
+                } else {
+                    TouchControls(input: session.input, availableWidth: playerWidth > 0 ? playerWidth : 375,
+                                  touchReset: session.touchReset)
+                        .containerRelativeFrame(.horizontal)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+            }
+            #endif
+        }
+    }
+
+    #if os(iOS)
+    private var halfFoldedBody: some View {
+        let metrics = HalfFoldedLayout.Metrics.compute(
+            usableSize: sceneGeometry.usableBounds.size,
+            safeAreaInsets: sceneGeometry.safeAreaInsets)
+        let quickStripHeight: CGFloat = 40
+        let controlsHeight = max(0, metrics.bottomHeight - quickStripHeight)
+        return VStack(spacing: 0) {
+            screenView
+                .frame(maxWidth: .infinity, minHeight: metrics.topHeight, maxHeight: metrics.topHeight)
+                .clipped()
+
+            ZStack {
+                Color.black
+                Rectangle()
+                    .fill(.white.opacity(0.10))
+                    .frame(height: 1)
+            }
+            .frame(maxWidth: .infinity, minHeight: metrics.hingeClearance, maxHeight: metrics.hingeClearance)
+            .accessibilityIdentifier("half-fold-hinge")
+
+            if chrome.showsTouchControls {
+                let band = TouchControlSizing.halfFoldedBand(
+                    layout: session.input.layout,
+                    availableSize: CGSize(width: metrics.totalSize.width, height: controlsHeight))
+                VStack(spacing: 0) {
+                    halfFoldQuickStrip
+                        .frame(height: quickStripHeight)
+                    Spacer(minLength: 0)
+                    TouchControls(input: session.input, availableWidth: metrics.totalSize.width,
+                                  band: band, touchReset: session.touchReset)
+                        .frame(height: band.size.height)
+                    Spacer(minLength: 0)
+                }
+                .frame(maxWidth: .infinity, minHeight: metrics.bottomHeight, maxHeight: metrics.bottomHeight)
+                .background(Color(white: 0.08))
+                .accessibilityIdentifier("half-fold-touch-deck")
+            } else {
+                Color.black
+                    .frame(maxWidth: .infinity, minHeight: metrics.bottomHeight, maxHeight: metrics.bottomHeight)
+                    .accessibilityIdentifier("half-fold-tabletop-base")
+            }
+        }
+    }
+
+    private var halfFoldQuickStrip: some View {
+        HStack(spacing: 12) {
+            Button { session.openMenu() } label: {
+                Label("Menu", systemImage: "line.3.horizontal")
+            }
+            .accessibilityIdentifier("half-fold-menu")
+            Button { session.openSaveSlots(preferEmpty: true) } label: {
+                Label("Save", systemImage: "square.and.arrow.down")
+            }
+            .accessibilityIdentifier("half-fold-save")
+            Spacer(minLength: 0)
+            Button { session.openControls() } label: {
+                Label("Controls", systemImage: "gamecontroller")
+            }
+            .accessibilityIdentifier("half-fold-controls")
+            if postureSource.posture != .halfFolded {
+                Button { halfFoldedMode = false } label: {
+                    Label("Exit Half-Fold", systemImage: "rectangle.expand.vertical")
+                }
+                .accessibilityIdentifier("half-fold-exit")
+            }
+        }
+        .font(.caption.weight(.semibold))
+        .foregroundStyle(.white.opacity(0.75))
+        .buttonStyle(.plain)
+        .padding(.horizontal, 16)
+        .background(Color(white: 0.11))
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(.white.opacity(0.08)).frame(height: 1)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("half-fold-quick-strip")
+    }
+    #endif
 }
 
 /// "Swap disc" sheet over the paused game. Arrow keys / d-pad move, Return / A inserts, Esc / B cancels;

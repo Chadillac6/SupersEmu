@@ -12,6 +12,9 @@ struct LibraryView: View {
     @ObservedObject private var updater = AppUpdater.shared
     #endif
     @Environment(\.sceneGeometry) private var sceneGeometry
+    #if os(iOS)
+    @Environment(ScenePostureSource.self) private var postureSource
+    #endif
     @AppStorage("home.system") private var selectedSystem = ""
     let onPlay: (Game) -> Void
     let onStartFresh: (Game) -> Void
@@ -31,13 +34,26 @@ struct LibraryView: View {
 
     private var compact: Bool { sceneGeometry.capacity.isNarrow }
 
+    private var currentPosture: ScenePosture {
+        #if os(iOS)
+        postureSource.posture
+        #else
+        .unknown
+        #endif
+    }
+
+    private var homeLayout: DuoHomeLayout {
+        DuoHomeLayout.resolve(posture: currentPosture, geometry: sceneGeometry)
+    }
+
     var body: some View {
         let items = self.items
         let all = LibraryShelves.home(items, system: nil, online: online)
         let system = SystemID(rawValue: selectedSystem).flatMap { all.systems.contains($0) ? $0 : nil }
         let home = system == nil ? all : LibraryShelves.home(items, system: system, online: online)
         let theme = SystemTheme.theme(for: system)
-        let sectionSpacing: CGFloat = sceneGeometry.capacity.isShort ? 16 : 26
+        let layout = homeLayout
+        let sectionSpacing: CGFloat = sceneGeometry.capacity.isShort ? 16 : (layout.usesSplitHero ? 20 : 24)
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: sectionSpacing) {
@@ -49,29 +65,43 @@ struct LibraryView: View {
                     } else {
                         SystemSelectorBar(theme: theme, systems: all.systems, selection: Binding(
                             get: { system }, set: { selectedSystem = $0?.rawValue ?? "" }),
-                                         statusLine: homeStatusLine(all.allGames.count))
+                                         statusLine: homeStatusLine(all.allGames.count),
+                                         horizontalPadding: layout.contentPadding)
                         if let featured = home.featured {
-                            HomeHero(item: featured, theme: theme, primaryTitle: heroTitle(featured),
-                                     primaryLaunchesGame: heroPlayable(featured) != nil,
-                                     primary: { heroAction(featured) }, details: { open(featured) })
+                            if layout.usesSplitHero {
+                                let quickItems = home.currentlyPlaying.isEmpty
+                                    ? home.downloaded.filter { $0.id != featured.id }
+                                    : home.currentlyPlaying
+                                let quickTitle = home.currentlyPlaying.isEmpty ? "Ready to Play" : "Now Playing"
+                                HomeFeatureRow(
+                                    featured: featured, theme: theme, primaryTitle: heroTitle(featured),
+                                    primaryLaunchesGame: heroPlayable(featured) != nil,
+                                    primary: { heroAction(featured) }, details: { open(featured) },
+                                    recentTitle: quickTitle, recentItems: quickItems, selectRecent: open,
+                                    layout: layout)
+                            } else {
+                                HomeHero(item: featured, theme: theme, primaryTitle: heroTitle(featured),
+                                         primaryLaunchesGame: heroPlayable(featured) != nil,
+                                         primary: { heroAction(featured) }, details: { open(featured) })
+                            }
                         }
-                        if !home.currentlyPlaying.isEmpty {
+                        if !layout.usesSplitHero && !home.currentlyPlaying.isEmpty {
                             CurrentlyPlayingRow(items: home.currentlyPlaying, select: open)
                         }
                         VStack(alignment: .leading, spacing: sectionSpacing) {
                             if !home.downloaded.isEmpty {
                                 GameGridSection(title: "Downloaded", identifier: "shelf-downloaded",
-                                                games: home.downloaded, select: open)
+                                                games: home.downloaded, select: open, layout: layout)
                             }
                             if !home.notDownloaded.isEmpty {
                                 GameGridSection(title: "Not Downloaded", identifier: "shelf-not-downloaded",
-                                                games: home.notDownloaded, select: open)
+                                                games: home.notDownloaded, select: open, layout: layout)
                             }
                         }
                         .accessibilityIdentifier("shelf-all")
                     }
                 }
-                .padding(.vertical, sceneGeometry.capacity.isShort ? 8 : 16)
+                .padding(.vertical, sceneGeometry.capacity.isShort ? 8 : 14)
             }
             .background {
                 Brand.Colors.paper.ignoresSafeArea()
@@ -243,6 +273,7 @@ struct LibraryView: View {
 
     private var searchResults: some View {
         let results = LibraryShelves.search(items, query: query, online: online)
+        let layout = homeLayout
         return Group {
             if results.isEmpty {
                 Text("No games match \u{201C}\(query)\u{201D}")
@@ -250,8 +281,8 @@ struct LibraryView: View {
                     .frame(maxWidth: .infinity)
                     .padding(.top, sceneGeometry.capacity.isShort ? 24 : 80)
             } else {
-                LazyVGrid(columns: GameGridLayout.columns(compact: compact, regularSpacing: 18),
-                          spacing: GameGridLayout.rowSpacing(compact: compact, regularSpacing: 22)) {
+                LazyVGrid(columns: GameGridLayout.columns(layout: layout, compact: compact, regularSpacing: 18),
+                          spacing: GameGridLayout.rowSpacing(layout: layout, compact: compact, regularSpacing: 22)) {
                     ForEach(results) { item in
                         Button { open(item) } label: { GameCard(item: item, state: downloads.states[item.id]) }
                             .buttonStyle(.plain)
@@ -259,7 +290,7 @@ struct LibraryView: View {
                             .accessibilityLabel(item.title)
                     }
                 }
-                .padding(.horizontal, 20)
+                .padding(.horizontal, layout.contentPadding)
             }
         }
     }
@@ -332,8 +363,8 @@ struct GameCard: View {
                     .opacity(item.isCloudOnly ? 0.85 : 1)
                 if item.isCloudOnly {
                     Text("CLOUD")
-                        .font(.system(size: 9, weight: .semibold, design: .monospaced))
-                        .tracking(1)
+                        .font(Brand.badge)
+                        .tracking(0.6)
                         .foregroundStyle(Brand.Colors.ink)
                         .padding(.horizontal, 7)
                         .padding(.vertical, 4)
@@ -346,8 +377,8 @@ struct GameCard: View {
             if case .downloading(let progress) = state {
                 ProgressView(value: progress.fraction).tint(Brand.Colors.red)
             }
-            Text(item.title).font(compact ? .caption.bold() : .subheadline.bold()).foregroundStyle(Brand.Colors.ink).lineLimit(2)
-            Text(item.console).font(compact ? .caption2 : .caption).foregroundStyle(Brand.Colors.ink2).lineLimit(1)
+            Text(item.title).font(Brand.cardTitle(compact: compact)).foregroundStyle(Brand.Colors.ink).lineLimit(2)
+            Text(item.console).font(Brand.cardSubtitle(compact: compact)).foregroundStyle(Brand.Colors.ink2).lineLimit(1)
             if !item.isCloudOnly {
                 Color.clear.frame(width: 1, height: 1)
                     .accessibilityElement()

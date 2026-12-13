@@ -28,6 +28,29 @@ final class TouchControlSizingTests: XCTestCase {
                                                   availableSize: .zero)
         XCTAssertEqual(band.scale, 0)
         XCTAssertEqual(band.size, .zero)
+
+        let halfBand = TouchControlSizing.halfFoldedBand(layout: .forSystem(.n64), availableSize: .zero)
+        XCTAssertEqual(halfBand.scale, 0)
+        XCTAssertEqual(halfBand.size, .zero)
+    }
+
+    func testEveryIOSConsoleFitsHalfFoldedLowerDeckAndRetainsAllControls() {
+        let lowerDecks = [
+            CGSize(width: 744, height: 460),
+            CGSize(width: 1040, height: 300),
+            CGSize(width: 744, height: 190),
+        ]
+        for system in ConsoleLayout.systems(on: .iOS) {
+            let layout = ConsoleLayout.forSystem(system)
+            for deckSize in lowerDecks {
+                let band = TouchControlSizing.halfFoldedBand(layout: layout, availableSize: deckSize)
+                XCTAssertGreaterThan(band.scale, 0, "\(system), \(deckSize)")
+                XCTAssertLessThanOrEqual(band.size.width, deckSize.width + 0.001, "\(system), \(deckSize)")
+                XCTAssertLessThanOrEqual(band.size.height, deckSize.height + 0.001, "\(system), \(deckSize)")
+                let controls = band.groups.flatMap { $0.flatMap { $0.rows.flatMap { $0 } } }
+                XCTAssertEqual(controls.sorted(), layout.controls.map(\.id).sorted(), "\(system), \(deckSize)")
+            }
+        }
     }
 
     func testSNESPortraitScaleFits402PointWidth() {

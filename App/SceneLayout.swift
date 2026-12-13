@@ -4,6 +4,89 @@ import Darwin
 import UIKit
 #endif
 
+enum HalfFoldedLayout {
+    static let settingKey = "duoHalfFoldedMode"
+    static let defaultHingeClearance: CGFloat = 24
+
+    struct Metrics: Equatable {
+        let totalSize: CGSize
+        let topHeight: CGFloat
+        let hingeClearance: CGFloat
+        let bottomHeight: CGFloat
+        let safeAreaInsets: EdgeInsets
+
+        /// Splits the usable region around the physical midpoint of the screen while preserving safe areas.
+        static func compute(usableSize: CGSize, safeAreaInsets: EdgeInsets,
+                            hingeClearance: CGFloat = HalfFoldedLayout.defaultHingeClearance) -> Metrics {
+            let height = max(0, usableSize.height)
+            let clampedHinge = min(max(0, hingeClearance), height * 0.15)
+            let fullHeight = height + safeAreaInsets.top + safeAreaInsets.bottom
+            let hingeCenterInUsable = fullHeight / 2 - safeAreaInsets.top
+            let maxTop = max(0, height - clampedHinge)
+            let topHeight = min(maxTop, max(0, hingeCenterInUsable - clampedHinge / 2))
+            let bottomHeight = max(0, height - topHeight - clampedHinge)
+            return Metrics(totalSize: CGSize(width: max(0, usableSize.width), height: height),
+                           topHeight: topHeight, hingeClearance: clampedHinge, bottomHeight: bottomHeight,
+                           safeAreaInsets: safeAreaInsets)
+        }
+    }
+
+    /// Half-folded gameplay applies only on unfolded iPhone Duo postures when Duo mode isn't turned off.
+    static func isActive(posture: ScenePosture, enabled: Bool, duoMode: DuoMode = .auto) -> Bool {
+        guard duoMode != .off, posture.isUnfolded else { return false }
+        return posture == .halfFolded || enabled
+    }
+}
+
+struct DuoHomeLayout: Equatable {
+    let usesSplitHero: Bool
+    let usesSideBySideDetail: Bool
+    /// Explicit column count for unfolded Duo postures; nil falls back to adaptive columns.
+    let fixedColumnCount: Int?
+    let gridSpacing: CGFloat
+    let rowSpacing: CGFloat
+    let heroHeight: CGFloat
+    let heroWidthFraction: CGFloat
+    let detailArtWidthFraction: CGFloat
+    let contentPadding: CGFloat
+
+    static func resolve(posture: ScenePosture, geometry: SceneGeometry) -> DuoHomeLayout {
+        let width = geometry.usableBounds.width
+        let compact = geometry.capacity.isNarrow
+        let short = geometry.capacity.isShort
+
+        switch posture {
+        case .outer:
+            return DuoHomeLayout(
+                usesSplitHero: false, usesSideBySideDetail: false, fixedColumnCount: 3,
+                gridSpacing: 10, rowSpacing: 14, heroHeight: short ? 128 : 200,
+                heroWidthFraction: 1, detailArtWidthFraction: 1, contentPadding: 16)
+        case .unfoldedHorizontal:
+            return DuoHomeLayout(
+                usesSplitHero: !compact, usesSideBySideDetail: !compact, fixedColumnCount: compact ? 3 : 6,
+                gridSpacing: 14, rowSpacing: 18, heroHeight: 196,
+                heroWidthFraction: 0.65, detailArtWidthFraction: 0.58, contentPadding: 24)
+        case .unfoldedVertical:
+            return DuoHomeLayout(
+                usesSplitHero: !compact, usesSideBySideDetail: !compact, fixedColumnCount: compact ? 3 : 4,
+                gridSpacing: 16, rowSpacing: 20, heroHeight: 248,
+                heroWidthFraction: 0.60, detailArtWidthFraction: 0.54, contentPadding: 24)
+        case .halfFolded:
+            let wide = width >= 900
+            return DuoHomeLayout(
+                usesSplitHero: !compact, usesSideBySideDetail: !compact, fixedColumnCount: compact ? 3 : (wide ? 6 : 4),
+                gridSpacing: wide ? 14 : 16, rowSpacing: 18, heroHeight: wide ? 188 : 220,
+                heroWidthFraction: wide ? 0.65 : 0.60, detailArtWidthFraction: wide ? 0.58 : 0.54, contentPadding: 22)
+        case .unknown:
+            return DuoHomeLayout(
+                usesSplitHero: false, usesSideBySideDetail: width >= 700 && !short, fixedColumnCount: nil,
+                gridSpacing: compact ? 10 : 16, rowSpacing: compact ? 14 : 20,
+                heroHeight: short ? 128 : compact ? 208 : 260,
+                heroWidthFraction: 1, detailArtWidthFraction: 0.55, contentPadding: compact || short ? 16 : 24)
+        }
+    }
+}
+
 struct SceneGeometry: Equatable {
     struct Capacity: Equatable {
         let isNarrow: Bool

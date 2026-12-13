@@ -29,6 +29,7 @@ struct ControlsView: View {
     @Environment(ScenePostureSource.self) private var postureSource
     @AppStorage(PlayerChrome.hideTouchControlsKey) private var hideTouchControls = true
     @State private var copiedDisplayDiagnostics = false
+    @AppStorage(HalfFoldedLayout.settingKey) private var halfFoldedMode = false
     #endif
     @Environment(\.dismiss) private var dismiss
 
@@ -55,13 +56,26 @@ struct ControlsView: View {
     var body: some View {
         Form {
             #if os(iOS)
-            if fixedSystem == nil { duoSettings }
+            if fixedSystem == nil {
+                duoSettings
+            } else if postureSource.mode != .off && postureSource.posture.isDuoDevice {
+                Section {
+                    Toggle("controls.duo.half_folded".localized, isOn: $halfFoldedMode)
+                        .accessibilityIdentifier("controls-half-folded-mode")
+                } header: {
+                    Text("controls.duo.title".localized)
+                } footer: {
+                    Text("controls.duo.half_folded_help".localized)
+                }
+            }
             #endif
             playerAssignments
             #if os(iOS)
             if postureSource.posture.isUnfolded {
                 Section {
                     Text("controls.touch.unfolded_policy".localized)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                 }
             } else {
                 Section {
@@ -156,13 +170,19 @@ struct ControlsView: View {
     #if os(iOS)
     private var duoSettings: some View {
         @Bindable var postureSource = postureSource
-        return Section("iPhone Duo") {
+        let showsHalfFolded = postureSource.mode != .off && postureSource.posture.isDuoDevice
+        return Section {
             Picker("iPhone Duo Mode", selection: $postureSource.mode) {
                 ForEach(DuoMode.allCases) { mode in
                     Text(mode.title).tag(mode)
                 }
             }
             .accessibilityIdentifier("settings-duo-mode")
+
+            if showsHalfFolded {
+                Toggle("controls.duo.half_folded".localized, isOn: $halfFoldedMode)
+                    .accessibilityIdentifier("controls-half-folded-mode")
+            }
 
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
@@ -186,6 +206,12 @@ struct ControlsView: View {
                     try await Task.sleep(for: .seconds(2))
                     copiedDisplayDiagnostics = false
                 } catch { }
+            }
+        } header: {
+            Text("controls.duo.title".localized)
+        } footer: {
+            if showsHalfFolded {
+                Text("controls.duo.half_folded_help".localized)
             }
         }
     }
