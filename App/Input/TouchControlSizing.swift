@@ -26,10 +26,10 @@ enum TouchControlSizing {
         }
         let width = groupSizes.reduce(CGFloat(groupSizes.count - 1) * UnfoldedBand.groupGap) { $0 + $1.width }
         let height = groupSizes.map(\.height).max() ?? 0
-        let maximumHeight = min(wide ? 144 : 208, availableSize.height * (wide ? 0.40 : 0.32))
+        let maximumHeight = min(wide ? 162 : 232, availableSize.height * (wide ? 0.40 : 0.32))
         let widthBudget = max(0, availableSize.width - 2 * UnfoldedBand.horizontalInset)
         let heightBudget = max(0, maximumHeight - 2 * UnfoldedBand.verticalInset)
-        let scale = min(wide ? 1.0 : 1.15, widthBudget / width, heightBudget / height)
+        let scale = min(wide ? 1.12 : 1.28, widthBudget / width, heightBudget / height)
         let size = scale > 0
             ? CGSize(width: width * scale + 2 * UnfoldedBand.horizontalInset,
                      height: height * scale + 2 * UnfoldedBand.verticalInset)
