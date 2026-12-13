@@ -107,8 +107,10 @@ jobs:
           if-no-files-found: ignore
   ios_simulator:
     name: Build and test iOS app
-    runs-on: macos-15
+    runs-on: xcode-27
     timeout-minutes: 90
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -133,10 +135,7 @@ jobs:
         with:
           path: build/ci-ios/SourcePackages
           key: ios-spm-${{ runner.os }}-${{ runner.arch }}-${{ env.DEVELOPER_DIR }}-${{ hashFiles('Server/Package.resolved', 'project.yml') }}
-          # Keep the existing exact-input cache warm on its original toolchain during rollout.
-          restore-keys: |
-            ios-spm-${{ runner.os }}-${{ runner.arch }}-${{ env.DEVELOPER_DIR }}-
-            ${{ runner.os == 'macOS' && runner.arch == 'ARM64' && env.DEVELOPER_DIR == '/Applications/Xcode_26.2.app/Contents/Developer' && format('ios-spm-{0}', hashFiles('Server/Package.resolved', 'project.yml')) || '' }}
+          restore-keys: ios-spm-${{ runner.os }}-${{ runner.arch }}-${{ env.DEVELOPER_DIR }}-
       - name: Build iOS app and tests
         run: |
           xcodebuild build-for-testing -project SupersEmu.xcodeproj -scheme SupersEmu-iOS \
@@ -278,7 +277,7 @@ jobs:
   testflight:
     name: Upload iOS build to TestFlight
     needs: version
-    runs-on: macos-15
+    runs-on: xcode-27
     timeout-minutes: 150
     environment: mac-release
     permissions:
@@ -286,6 +285,7 @@ jobs:
       contents: read
       statuses: write
     env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
       SUPERSEMU_TEAM_ID: '967UEY5R3M'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4

@@ -25,10 +25,12 @@ the minimum floor. TestFlight builds are added to the internal **Chad** group
 automatically. The Mac release is notarized and stapled. Stapling is retried 10 times; if Apple's
 ticket server stays unreachable, the notarized files ship unstapled with a warning
 (Gatekeeper fetches the ticket online). Its GitHub release contains
-the ZIP, DMG, and `appcast.xml`. Standard `macos-15` hosted runners with Xcode 26.2
-(Swift 6.2) are used; no runner is installed on the production Mac mini. Failed checks,
-notarization, or TestFlight upload fail the matching release job. The Mac and iOS jobs
-publish independently: a failed Mac notarization no longer stops the TestFlight upload.
+the ZIP, DMG, and `appcast.xml`. Mac jobs use `macos-15` hosted runners with Xcode 26.2
+(Swift 6.2). The iOS build/test and TestFlight jobs use the arm64 `xcode-27` hosted
+runner with Xcode 27.2 and the iOS 27.2 SDK. No runner is installed on the production
+Mac mini. Failed checks, notarization, or TestFlight upload fail the matching release
+job. The Mac and iOS jobs publish independently: a failed Mac notarization no longer
+stops the TestFlight upload.
 
 ## One-time credential setup
 
