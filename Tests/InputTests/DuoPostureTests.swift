@@ -53,6 +53,59 @@ final class DuoPostureTests: XCTestCase {
         }
     }
 
+    func testAutoRecognizesIPhoneMachineWithInnerDisplayOrPadIdiom() {
+        for isPadIdiom in [false, true] {
+            var detector = DuoPostureDetector(machineIdentifier: "iPhone99,1")
+            XCTAssertEqual(detector.evaluate(mode: .auto, sceneSize: innerPortrait, screenSize: innerPortrait,
+                                             isPhoneIdiom: false, isPadIdiom: isPadIdiom), .unfoldedVertical)
+            XCTAssertTrue(detector.detectedDuoHardware)
+        }
+
+        var detector = DuoPostureDetector(machineIdentifier: "iPhone99,1")
+        XCTAssertEqual(detector.evaluate(mode: .auto, sceneSize: outer, screenSize: outer,
+                                         isPhoneIdiom: false, isPadIdiom: true), .outer)
+    }
+
+    func testAutoRecognizesCrossIdiomBackingScreenTransitionsInEitherOrder() {
+        var opening = DuoPostureDetector()
+        XCTAssertEqual(opening.evaluate(mode: .auto, sceneSize: outer, screenSize: outer,
+                                        isPhoneIdiom: true), .unknown)
+        XCTAssertEqual(opening.evaluate(mode: .auto, sceneSize: innerPortrait, screenSize: innerPortrait,
+                                        isPhoneIdiom: false, isPadIdiom: true), .unfoldedVertical)
+        XCTAssertEqual(opening.evaluate(mode: .auto, sceneSize: outer, screenSize: outer,
+                                        isPhoneIdiom: true), .outer)
+
+        var closing = DuoPostureDetector()
+        XCTAssertEqual(closing.evaluate(mode: .auto, sceneSize: innerLandscape, screenSize: innerLandscape,
+                                        isPhoneIdiom: false, isPadIdiom: true), .unknown)
+        XCTAssertEqual(closing.evaluate(mode: .auto, sceneSize: outer, screenSize: outer,
+                                        isPhoneIdiom: true), .outer)
+    }
+
+    func testAutoKeepsOrdinaryIPhoneAndIPadMachinesUnknownWithConstantScreen() {
+        var phone = DuoPostureDetector(machineIdentifier: "iPhone16,1")
+        for scene in [outer, innerLandscape] {
+            XCTAssertEqual(phone.evaluate(mode: .auto, sceneSize: scene, screenSize: outer,
+                                          isPhoneIdiom: true), .unknown)
+        }
+
+        var pad = DuoPostureDetector(machineIdentifier: "iPad16,3")
+        for scene in [innerPortrait, outer, innerLandscape] {
+            XCTAssertEqual(pad.evaluate(mode: .auto, sceneSize: scene, screenSize: innerPortrait,
+                                         isPhoneIdiom: false, isPadIdiom: true), .unknown)
+        }
+        XCTAssertEqual(pad.evaluate(mode: .auto, sceneSize: innerPortrait, screenSize: innerPortrait,
+                                     isPhoneIdiom: true), .unknown)
+    }
+
+    func testAutoDoesNotRecordNonApplicationScreenMetrics() {
+        var detector = DuoPostureDetector(machineIdentifier: "iPhone16,1")
+        XCTAssertEqual(detector.evaluate(mode: .auto, sceneSize: innerPortrait, screenSize: innerPortrait,
+                                         isPhoneIdiom: true, isApplicationScene: false), .unknown)
+        XCTAssertEqual(detector.evaluate(mode: .auto, sceneSize: outer, screenSize: outer,
+                                         isPhoneIdiom: true), .unknown)
+    }
+
     func testEnabledClassifiesLiveSceneEvenWithUnexpectedIdiomAndScreen() {
         var detector = DuoPostureDetector()
         for (scene, posture) in [(outer, ScenePosture.outer), (innerPortrait, .unfoldedVertical),

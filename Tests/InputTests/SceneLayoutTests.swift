@@ -114,6 +114,23 @@ final class SceneLayoutTests: XCTestCase {
         XCTAssertNil(ordinaryPhone.fixedColumnCount)
     }
 
+    func testWideUnknownHomeLayoutMatchesUnfoldedLayout() {
+        let portrait = SceneGeometry(usableSize: CGSize(width: 600, height: 744))
+        let landscape = SceneGeometry(usableSize: CGSize(width: 744, height: 460))
+
+        let vertical = DuoHomeLayout.resolve(posture: .unknown, geometry: portrait)
+        XCTAssertEqual(vertical, DuoHomeLayout.resolve(posture: .unfoldedVertical, geometry: portrait))
+        XCTAssertTrue(vertical.usesSplitHero)
+        XCTAssertTrue(vertical.usesSideBySideDetail)
+        XCTAssertEqual(vertical.fixedColumnCount, 4)
+
+        let horizontal = DuoHomeLayout.resolve(posture: .unknown, geometry: landscape)
+        XCTAssertEqual(horizontal, DuoHomeLayout.resolve(posture: .unfoldedHorizontal, geometry: landscape))
+        XCTAssertTrue(horizontal.usesSplitHero)
+        XCTAssertTrue(horizontal.usesSideBySideDetail)
+        XCTAssertEqual(horizontal.fixedColumnCount, 6)
+    }
+
     #if DEBUG
     func testPostureInjectionDoesNotInferPostureFromGeometry() {
         XCTAssertEqual(ScenePosture.injected(from: "outer"), .outer)
