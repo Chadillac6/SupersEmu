@@ -73,7 +73,8 @@ final class GameSession {
     }
 
     @ObservationIgnored let input = GameInput()
-    @ObservationIgnored weak var displayLayer: CALayer?
+    @ObservationIgnored private weak var displayLayer: CALayer?
+    @ObservationIgnored private var lastFrame: CGImage?
     @ObservationIgnored private var host: SELibretroHost?
     @ObservationIgnored private var emulationLoop: EmulationLoop?
     @ObservationIgnored private var timer: Timer?
@@ -85,10 +86,19 @@ final class GameSession {
     @ObservationIgnored private var lastAutosave = ContinuousClock.now
     @ObservationIgnored private var lastSuccessfulAutosave: ContinuousClock.Instant?
     @ObservationIgnored private let sync: SaveSync
-    @ObservationIgnored private var conflictChoice: CheckedContinuation<SaveConflictChoice?, Never>?
+    @ObservationIgnored private let conflictChoice = ScenePrompt<SaveConflictChoice>()
     @ObservationIgnored private var pendingDiscard: Task<Void, Never>?
     @ObservationIgnored private var hasStarted = false
     @ObservationIgnored private var startTask: Task<Void, Never>?
+    @ObservationIgnored private var loadTask: Task<Void, Never>?
+    @ObservationIgnored private var autosaveTask: Task<Void, Never>?
+    @ObservationIgnored private var sceneReady: CheckedContinuation<Void, Never>?
+    private(set) var allowsPlay = false
+    private(set) var touchReset = 0
+    @ObservationIgnored private var suppressHeldInput = false
+    @ObservationIgnored private var scenePhase = ScenePlayLifecycle.Phase.inactive
+    @ObservationIgnored private var lifecycleCheckpoint = LifecycleCheckpoint()
+    @ObservationIgnored private var isStopping = false
     @ObservationIgnored private var core: SaveCore?
     @ObservationIgnored private var performanceStats = PerformanceStats()
     @ObservationIgnored private var autoGraphicsWatch: AutoGraphicsWatch?
@@ -150,10 +160,23 @@ final class GameSession {
             ?? "snes"
     }
 
-    func start() {
-        guard host == nil, startTask == nil else { return }
+    private func start() {
+        guard !isStopping, host == nil, startTask == nil, errorMessage == nil else { return }
         observeControllers()
         startTask = Task { await launch() }
+    }
+
+    private func waitForPlayableScene() async -> Bool {
+        guard !Task.isCancelled else { return false }
+        while !allowsPlay, !Task.isCancelled {
+            await withCheckedContinuation { sceneReady = $0 }
+        }
+        return !Task.isCancelled
+    }
+
+    private func releaseSceneWaiter() {
+        sceneReady?.resume()
+        sceneReady = nil
     }
 
     /// Pulls newer saves from the server (if signed in) before the core reads them, then starts the game.
@@ -163,7 +186,7 @@ final class GameSession {
         let autoState = AppPaths.autoState(for: game.id)
         // Battery saves are read when the core loads the game, so they sync before the host exists.
         await pull([SaveSync.nativeFile(for: game.id)])
-        guard !Task.isCancelled else { return }
+        guard await waitForPlayableScene() else { return }
         let coreID = CoreRegistry.coreID(for: game.fileURL, console: game.console)
         let n64Preset = coreID == SECoreIDMupen64PlusNext
             ? N64Preset.selectedPreset(forGameID: game.id)
@@ -178,7 +201,7 @@ final class GameSession {
             logsFrameTime: Self.logsFrameTime,
             requestAudioRestart: { [weak self] host in
                 DispatchQueue.main.async { [weak self, weak host] in
-                    guard let self, let host, self.host === host else { return }
+                    guard let self, let host, self.host === host, self.isPresentationRunning else { return }
                     host.recoverStalledAudio()
                 }
             })
@@ -244,6 +267,7 @@ final class GameSession {
         let core = SaveCore(id: hostInfo.coreID, version: hostInfo.coreVersion)
         self.core = core
         InstalledCores.record(core)
+        guard await waitForPlayableScene() else { return }
         let stateFiles = SaveSlotStore.slots.map { SaveSync.manualFile(for: game.id, slot: $0, core: core) }
         if !startFresh, let remote = keepLocalOver, FileManager.default.fileExists(atPath: autoState.path) {
             let file = SaveSync.autoFile(for: game.id, core: core)
@@ -252,11 +276,9 @@ final class GameSession {
         let pulled = await pull(startFresh
             ? stateFiles
             : [SaveSync.autoFile(for: game.id, core: core)] + stateFiles)
+        guard await waitForPlayableScene() else { return }
         isSyncing = false
-        guard !Task.isCancelled, self.host === host else {
-            abortLaunch(loop)
-            return
-        }
+        completeLifecycleCheckpoint()
         refreshSaveSlots()
         if startFresh {
             do {
@@ -268,6 +290,7 @@ final class GameSession {
             }
             // If the app exits before this checkpoint, the old resume point can return on the next launch.
             needsFreshCheckpoint = true
+            _ = loop.perform { _ in loop.markCheckpointChanged() }
             status = "Started over"
         } else {
             status = pulled ?? ""
@@ -290,7 +313,6 @@ final class GameSession {
         host.audioEventHandler = { [weak self] event in
             DispatchQueue.main.async { self?.recordEvent(event) }
         }
-        host.audioEnabled = true
         lastAutosave = .now
         hasStarted = true
         resume()
@@ -322,9 +344,9 @@ final class GameSession {
         }
     }
 
-    /// Undoes a launch that failed or was cancelled after its loop was created. Session state is only cleared
-    /// while this launch still owns it; a `stop()` during one of launch's awaits has already cleared it.
+    /// A failed launch disposes of its host unless the scene is already closing the session.
     private func abortLaunch(_ loop: EmulationLoop, event: String? = nil, errorMessage message: String? = nil) {
+        guard !isStopping else { return }
         loop.stop()
         if let message { errorMessage = message }
         guard emulationLoop === loop else { return }
@@ -398,6 +420,7 @@ final class GameSession {
     }
 
     func setCheat(_ id: UUID, enabled: Bool) {
+        guard allowsPlay, !isSyncing else { return }
         let record: CheatRecord
         if let bundled = bundledCheats.first(where: { $0.id == id }) {
             var selection = bundledSelections[id] ?? bundled.selection(gameID: game.id, enabled: enabled)
@@ -412,6 +435,9 @@ final class GameSession {
         }
         applyCheats()
         status = enabled ? "\(record.label) on" : "\(record.label) off"
+        if let loop = emulationLoop {
+            _ = loop.perform { _ in loop.markCheckpointChanged() }
+        }
         if cheatStates[id] == .rejected { status = "\(record.label): the core didn't accept this code" }
         if cheatStates[id] == .capacityExceeded { status = "\(record.label): too many enabled cheats" }
         Task {
@@ -424,7 +450,8 @@ final class GameSession {
     }
 
     func openCheatPicker() {
-        guard hasStarted, coreSupportsCheats, pendingConflict == nil, !isChoosingDisc, !isShowingSaveSlots else { return }
+        guard allowsPlay, !isSyncing, hasStarted, coreSupportsCheats, pendingConflict == nil,
+              !isChoosingDisc, !isShowingSaveSlots else { return }
         pause()
         isMenuOpen = false
         isChoosingCheat = true
@@ -450,6 +477,7 @@ final class GameSession {
         let outcomes = await sync.engine.prepare(files)
         var message: String?
         for file in files {
+            guard !Task.isCancelled else { return message }
             switch outcomes[file.line.key] {
             case .downloaded(let revision) where file.line.kind == .auto:
                 message = "Resumed from \(revision.deviceName ?? "another device")"
@@ -459,10 +487,7 @@ final class GameSession {
                 // Same rule as local incompatible states: never load it, keep it, and say so.
                 message = "Newer save from \(revision.deviceName ?? "another device") needs \(revision.coreID) \(revision.coreVersion); kept on server"
             case .conflict(let conflict):
-                let answer: SaveConflictChoice? = await withCheckedContinuation { continuation in
-                    conflictChoice = continuation
-                    pendingConflict = conflict
-                }
+                let answer = await conflictChoice.wait { pendingConflict = conflict }
                 pendingConflict = nil
                 // Leaving the game without answering keeps both copies untouched; we ask again next launch.
                 guard let choice = answer else { return message }
@@ -508,14 +533,9 @@ final class GameSession {
     }
 
     /// Answers the "A newer save from <device> is available" prompt.
-    func resolveConflict(_ choice: SaveConflictChoice) {
-        conflictChoice?.resume(returning: choice)
-        conflictChoice = nil
-    }
-
-    private func abandonConflict() {
-        conflictChoice?.resume(returning: nil)
-        conflictChoice = nil
+    func resolveConflict(_ conflict: SaveConflict, choice: SaveConflictChoice) {
+        guard pendingConflict == conflict else { return }
+        conflictChoice.answer(choice, allowed: allowsPlay && !isStopping)
     }
 
     private func startPresentation() {
@@ -557,6 +577,15 @@ final class GameSession {
         displayLinkProxy = nil
     }
 
+    func attachDisplay(_ layer: CALayer?) {
+        displayLayer = layer
+        layer?.contents = lastFrame
+    }
+
+    func detachDisplay(_ layer: CALayer) {
+        if displayLayer === layer { displayLayer = nil }
+    }
+
     #if os(macOS)
     func setPresentationScreen(_ screen: NSScreen?) {
         guard screen != presentationScreen else { return }
@@ -569,11 +598,14 @@ final class GameSession {
 
     func resume() {
         // Never run frames while saves are still syncing or a conflict is waiting for an answer.
-        guard let host, hasStarted, !isPresentationRunning, !isChoosingDisc, !isChoosingCheat, !isShowingSaveSlots, !isMenuOpen, disconnectedController == nil else { return }
+        guard allowsPlay, !isStopping, !isSyncing, let host, hasStarted, !isPresentationRunning,
+              !isChoosingDisc, !isChoosingCheat, !isShowingSaveSlots, !isMenuOpen, disconnectedController == nil
+        else { return }
         performanceStats.resetBaseline()
         autoGraphicsWatch?.restartGracePeriod()
+        if host.audioEnabled { host.startAudioEngineIfNeeded() }
+        else { host.audioEnabled = true }
         emulationLoop?.setRunning(true)
-        host.startAudioEngineIfNeeded()
         diagnosticsLog?.appendEvent("resume")
         startPresentation()
     }
@@ -590,12 +622,19 @@ final class GameSession {
 
     private func tick() {
         guard let host else { return }
-        if menuHotkeyHeld() {
+        if suppressHeldInput, input.sourceStates().allSatisfy({ state in
+            state.pressed.isEmpty && [state.leftStick, state.rightStick].allSatisfy {
+                abs($0.x) <= 0.15 && abs($0.y) <= 0.15
+            }
+        }) {
+            suppressHeldInput = false
+        }
+        if !suppressHeldInput, menuHotkeyHeld() {
             clearHostInput()
             openMenu()
             return
         }
-        let outputs = input.outputs()
+        let outputs = suppressHeldInput ? Array(repeating: PadOutput(), count: Int(SEInputPortCount)) : input.outputs()
         let buttons = SEJoypadButtons(rawValue: outputs[0].buttons)
         if buttons.isSuperset(of: Self.discPickerChord) {
             if diskCount > 1, chordArmed {
@@ -613,6 +652,7 @@ final class GameSession {
             host.setAnalog(.right, x: output.rightStick.x, y: output.rightStick.y, port: port)
         }
         if let image = emulationLoop?.takeFrameImage() {
+            lastFrame = image
             displayLayer?.contents = image
         }
         checkAutoGraphics()
@@ -683,15 +723,62 @@ final class GameSession {
         recordEvent(description)
     }
 
-    func appDidEnterBackground() {
-        recordEvent("app background")
-        diagnosticsLog?.flush()
+    func updateScene(allowsPlay: Bool, phase: ScenePlayLifecycle.Phase, transition: ScenePlayLifecycle.Transition) {
+        guard !isStopping else { return }
+        let wasAllowed = self.allowsPlay
+        let previousPhase = scenePhase
+        if wasAllowed != allowsPlay { self.allowsPlay = allowsPlay }
+        scenePhase = phase
+        if !allowsPlay, wasAllowed || transition.folded {
+            pause()
+            host?.audioEnabled = false
+            clearHostInput()
+            input.touchState = PadState()
+            touchReset += 1
+            suppressHeldInput = true
+            hotkeyHeldSince = nil
+            overlayTimer?.invalidate()
+            overlayTimer = nil
+            pickerTimer?.invalidate()
+            pickerTimer = nil
+        }
+        if transition.folded {
+            recordEvent("scene folded")
+            isMenuOpen = false
+            isShowingControls = false
+            isConfirmingRestart = false
+            isShowingSaveSlots = false
+            saveSlotsFromMenu = false
+            slotNavigator.confirmation = nil
+            isChoosingCheat = false
+            isChoosingDisc = false
+            disconnectedController = nil
+            reconnectedControllerID = nil
+        }
+        if transition.checkpoint {
+            lifecycleCheckpoint.request()
+            completeLifecycleCheckpoint()
+        }
+        if phase == .background, previousPhase != .background {
+            recordEvent("app background")
+            diagnosticsLog?.flush()
+        }
+        guard allowsPlay, !wasAllowed else { return }
+        releaseSceneWaiter()
+        start()
+        if isChoosingDisc { startDiscPolling() }
+        if isMenuOpen || isShowingSaveSlots || isChoosingCheat || showsDisconnectPrompt { startOverlayPolling() }
+        if previousPhase != .active {
+            recordEvent("app foreground")
+            if hasStarted { Task { await checkForNewerSaves() } }
+        }
+        resume()
     }
 
-    func appDidBecomeActive() {
-        recordEvent("app foreground")
-        host?.startAudioEngineIfNeeded()
-        Task { await checkForNewerSaves() }
+    private func completeLifecycleCheckpoint() {
+        if lifecycleCheckpoint.take(hasStarted: hasStarted, isSyncing: isSyncing) {
+            autosave(force: true)
+        }
     }
 
     private func startDiagnostics(
@@ -751,14 +838,17 @@ final class GameSession {
         }
     }
 
-    func autosave(preservingStatus: Bool = false, force: Bool = false) {
+    private func autosave(preservingStatus: Bool = false, force: Bool = false) {
         lastAutosave = .now
         // Before the game has started (still syncing) there's nothing new to save, and a fresh state would replace the resume point.
         guard host != nil, let loop = emulationLoop, hasStarted else { return }
         let stateURL = AppPaths.autoState(for: game.id)
         let saveRAMError: Error?
         do {
-            saveRAMError = try loop.perform { try Self.writeAutosave($0, to: stateURL) }
+            guard let written = try loop.perform({ host in
+                try loop.writeCheckpoint { try Self.writeAutosave(host, to: stateURL) }
+            }) else { return }
+            saveRAMError = written
         } catch {
             autosaveFailed(error)
             return
@@ -768,17 +858,23 @@ final class GameSession {
 
     private func scheduleAutosave(preservingStatus: Bool = false) {
         lastAutosave = .now
-        Task { [weak self] in
-            await self?.autosaveAsynchronously(preservingStatus: preservingStatus)
+        guard autosaveTask == nil else { return }
+        autosaveTask = Task { [weak self] in
+            guard let self else { return }
+            await self.autosaveAsynchronously(preservingStatus: preservingStatus)
+            self.autosaveTask = nil
         }
     }
 
     private func autosaveAsynchronously(preservingStatus: Bool, force: Bool = false) async {
-        guard host != nil, let loop = emulationLoop, hasStarted else { return }
+        guard !isSyncing, host != nil, let loop = emulationLoop, hasStarted else { return }
         let stateURL = AppPaths.autoState(for: game.id)
         let saveRAMError: Error?
         do {
-            saveRAMError = try await loop.performAsync { try Self.writeAutosave($0, to: stateURL) }
+            guard !isStopping, let written = try await loop.performAsync({ host in
+                try loop.writeCheckpoint { try Self.writeAutosave(host, to: stateURL) }
+            }) else { return }
+            saveRAMError = written
         } catch EmulationLoopError.stopped {
             // The session stopped while this was queued; stop() runs its own final autosave.
             return
@@ -864,39 +960,46 @@ final class GameSession {
 
     /// Looks for a resume point or slot another device saved since this one last synced.
     func checkForNewerSaves() async {
-        guard hasStarted, let core, newerElsewhere == nil else { return }
+        guard allowsPlay, !isStopping, hasStarted, let core, newerElsewhere == nil else { return }
         let files = [SaveSync.autoFile(for: game.id, core: core)]
             + SaveSlotStore.slots.map { SaveSync.manualFile(for: game.id, slot: $0, core: core) }
         let newer = await sync.engine.newerRemote(files).values
             .filter { core.canLoadState(from: $0) && !dismissedNewerSaves.contains($0.id) }
             .max { $0.createdAt < $1.createdAt }
-        guard hasStarted, newerElsewhere == nil, let newer else { return }
+        guard allowsPlay, !isStopping, hasStarted, newerElsewhere == nil, let newer else { return }
         newerElsewhere = newer
         diagnosticsLog?.appendEvent("newer save elsewhere kind=\(newer.kind.rawValue) slot=\(newer.slot)")
     }
 
     func dismissNewerSave() {
-        guard let newer = newerElsewhere else { return }
+        guard allowsPlay, let newer = newerElsewhere else { return }
         dismissedNewerSaves.insert(newer.id)
         newerElsewhere = nil
     }
 
     /// Loads the save from the banner. This device's copy is kept on the server as a branch.
     func loadNewerSave() {
-        guard let revision = newerElsewhere, let core, hasStarted, pendingConflict == nil else { return }
+        guard allowsPlay, !isStopping, !isSyncing, loadTask == nil,
+              let revision = newerElsewhere, let core, hasStarted, pendingConflict == nil else { return }
         newerElsewhere = nil
         dismissedNewerSaves.insert(revision.id)
         let device = revision.deviceName ?? "another device"
         if isMenuOpen { closeMenu() }
         pause()
-        Task { [weak self] in
+        isSyncing = true
+        loadTask = Task { [weak self] in
             guard let self else { return }
+            defer {
+                self.isSyncing = false
+                self.loadTask = nil
+                self.completeLifecycleCheckpoint()
+                self.resume()
+            }
             let slot = SaveSlotStore.slots.first { SaveSlotStore.lineSlot($0) == revision.slot }
             let file = revision.kind == .manual
                 ? slot.map { SaveSync.manualFile(for: self.game.id, slot: $0, core: core) }
                 : SaveSync.autoFile(for: self.game.id, core: core)
-            guard let file else { return self.resume() }
-            self.isSyncing = true
+            guard let file else { return }
             self.status = "Loading save from \(device)…"
             do {
                 if file.line.kind == .manual { await self.pendingDiscard?.value }
@@ -911,21 +1014,22 @@ final class GameSession {
             } catch {
                 self.diagnosticsLog?.appendEvent("save-state load remote failed: \(error.localizedDescription)")
             }
-            self.isSyncing = false
             guard self.hasStarted, let loop = self.emulationLoop,
                   (try? Data(contentsOf: file.url)).map(SaveSyncEngine.sha256) == revision.sha256 else {
                 if self.hasStarted { self.status = "Kept this device's save" }
-                return self.resume()
+                return
             }
             do {
-                try loop.perform { try $0?.loadState(from: file.url) }
+                try loop.perform {
+                    try $0?.loadState(from: file.url)
+                    loop.markCheckpointChanged()
+                }
                 self.applyCheats()
                 self.diagnosticsLog?.appendEvent("save-state load remote kind=\(revision.kind.rawValue)")
                 self.status = slot.map { "Loaded Slot \($0) from \(device)" } ?? "Loaded save from \(device)"
             } catch {
                 self.status = "Load failed: \(error.localizedDescription)"
             }
-            self.resume()
         }
     }
 
@@ -955,11 +1059,14 @@ final class GameSession {
     }
 
     func restart() {
-        guard host != nil, let loop = emulationLoop, hasStarted else { return }
+        guard allowsPlay, !isSyncing, host != nil, let loop = emulationLoop, hasStarted else { return }
         #if os(macOS)
         input.releaseAll()
         #endif
-        _ = loop.perform { $0?.reset() }
+        _ = loop.perform {
+            $0?.reset()
+            loop.markCheckpointChanged()
+        }
         applyCheats()
         status = "Restarted"
     }
@@ -1023,7 +1130,8 @@ final class GameSession {
     }
 
     func openMenu() {
-        guard hasStarted, !isMenuOpen, !isChoosingDisc, !isChoosingCheat, !isShowingSaveSlots, pendingConflict == nil else { return }
+        guard allowsPlay, !isSyncing, hasStarted, !isMenuOpen, !isChoosingDisc, !isChoosingCheat,
+              !isShowingSaveSlots, pendingConflict == nil else { return }
         pause()
         hotkeyHeldSince = nil
         hotkeyArmed = false
@@ -1043,6 +1151,7 @@ final class GameSession {
     }
 
     func openControls() {
+        guard allowsPlay, !isSyncing else { return }
         openMenu()
         guard isMenuOpen else { return }
         controlsFromTopBar = true
@@ -1050,6 +1159,7 @@ final class GameSession {
     }
 
     func choose(_ item: MenuItem) {
+        guard allowsPlay, !isSyncing else { return }
         switch item {
         case .resume:
             closeMenu()
@@ -1075,7 +1185,7 @@ final class GameSession {
     }
 
     func openSaveSlots(preferEmpty: Bool) {
-        guard hasStarted, !isChoosingDisc, pendingConflict == nil, !isShowingSaveSlots else { return }
+        guard allowsPlay, !isSyncing, hasStarted, !isChoosingDisc, pendingConflict == nil, !isShowingSaveSlots else { return }
         pause()
         refreshSaveSlots()
         slotNavigator.reset(occupied: saveSlots.map { !$0.isEmpty }, preferEmpty: preferEmpty)
@@ -1100,11 +1210,13 @@ final class GameSession {
     }
 
     func activateSlot(_ slot: Int, _ action: SaveSlotAction) {
+        guard allowsPlay, !isSyncing else { return }
         guard let command = slotNavigator.activate(row: slot - 1, action: action, occupied: saveSlots.map { !$0.isEmpty }) else { return }
         perform(command)
     }
 
     func perform(_ command: SaveSlotCommand) {
+        guard allowsPlay, !isSyncing else { return }
         if command == .close {
             closeSaveSlots()
             return
@@ -1165,6 +1277,7 @@ final class GameSession {
                 try loop.perform { host in
                     guard let host else { throw CocoaError(.fileNoSuchFile) }
                     try host.loadState(from: stateURL)
+                    loop.markCheckpointChanged()
                 }
                 applyCheats()
                 diagnosticsLog?.appendEvent("save-state load slot=\(slot)")
@@ -1213,7 +1326,7 @@ final class GameSession {
     }
 
     private func controllerDisconnected(_ name: String) {
-        guard hasStarted, disconnectedController == nil else { return }
+        guard allowsPlay, !isStopping, hasStarted, disconnectedController == nil else { return }
         pause()
         clearHostInput()
         disconnectedController = name
@@ -1234,6 +1347,7 @@ final class GameSession {
     // MARK: Menu navigation with a controller or the keyboard
 
     private func startOverlayPolling() {
+        guard allowsPlay, !isStopping else { return }
         overlayTimer?.invalidate()
         // Buttons still held from the hotkey must be released before they count as menu input.
         overlayHeld = navigationInputs()
@@ -1263,6 +1377,7 @@ final class GameSession {
 
     /// Up/down move, bottom face button or Start chooses, right face button or Select backs out.
     private func pollOverlay() {
+        guard allowsPlay, !isStopping else { return }
         let held = navigationInputs()
         let pressed = held.subtracting(overlayHeld)
         overlayHeld = held
@@ -1314,11 +1429,18 @@ final class GameSession {
     private static let discPickerChord: SEJoypadButtons = [.l, .r, .select]
 
     func openDiscPicker() {
-        guard hasStarted, diskCount > 1, pendingConflict == nil, !isChoosingDisc, !isShowingSaveSlots else { return }
+        guard allowsPlay, !isSyncing, hasStarted, diskCount > 1, pendingConflict == nil,
+              !isChoosingDisc, !isShowingSaveSlots else { return }
         pause()
         isChoosingDisc = true
         chordArmed = false
         discSelection = currentDisk
+        startDiscPolling()
+    }
+
+    private func startDiscPolling() {
+        guard allowsPlay, !isStopping else { return }
+        pickerTimer?.invalidate()
         // Buttons still held from the chord must be released before they count as picker input.
         pickerOutputs = input.outputs()
         let timer = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
@@ -1331,6 +1453,7 @@ final class GameSession {
     /// Controller/keyboard navigation of the open picker: up/down to move, bottom face button or Start
     /// to insert, right face button or Select to cancel.
     private func pollDiscPicker() {
+        guard allowsPlay, !isStopping else { return }
         let outputs = input.outputs()
         let pressed = SEJoypadButtons(rawValue: PadOutput.newlyPressedButtons(from: pickerOutputs, to: outputs))
         pickerOutputs = outputs
@@ -1349,7 +1472,7 @@ final class GameSession {
         pickerTimer?.invalidate()
         pickerTimer = nil
         isChoosingDisc = false
-        if let disc, disc != currentDisk {
+        if allowsPlay, let disc, disc != currentDisk {
             insert(disc)
         }
         #if os(macOS)
@@ -1372,6 +1495,7 @@ final class GameSession {
             try loop.perform { host in
                 guard let host else { throw CocoaError(.fileNoSuchFile) }
                 try host.insertDisk(disc)
+                loop.markCheckpointChanged()
             }
             status = "Inserted disc \(disc + 1)"
         } catch {
@@ -1387,27 +1511,36 @@ final class GameSession {
     }
     #endif
 
-    func stop() {
+    func stop() async {
+        guard !isStopping else { return }
+        isStopping = true
+        allowsPlay = false
         startTask?.cancel()
-        startTask = nil
-        abandonConflict()
+        releaseSceneWaiter()
+        conflictChoice.abandon()
         diagnosticsLog?.appendEvent("stop")
         newerSaveWatch?.cancel()
         newerSaveWatch = nil
         newerElsewhere = nil
         pause()
-        autosave(force: true)
         host?.audioEnabled = false
-        hasStarted = false
-        isSyncing = false
+        clearHostInput()
+        input.touchState = PadState()
         pickerTimer?.invalidate()
         pickerTimer = nil
+        overlayTimer?.invalidate()
+        overlayTimer = nil
+        await startTask?.value
+        await loadTask?.value
+        await autosaveTask?.value
+        autosave(force: true)
+        startTask = nil
+        hasStarted = false
+        isSyncing = false
         isChoosingDisc = false
         isShowingSaveSlots = false
         slotNavigator.confirmation = nil
         saveSlotsFromMenu = false
-        overlayTimer?.invalidate()
-        overlayTimer = nil
         isMenuOpen = false
         isChoosingCheat = false
         disconnectedController = nil
@@ -1416,6 +1549,7 @@ final class GameSession {
         emulationLoop?.stop()
         emulationLoop = nil
         host = nil
+        lastFrame = nil
         SELibretroHost.logHandler = nil
         diagnosticsLog?.stop()
         diagnosticsLog = nil

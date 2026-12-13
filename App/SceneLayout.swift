@@ -1,23 +1,5 @@
 import SwiftUI
 
-enum ScenePosture: String {
-    case outer, unfoldedVertical, unfoldedHorizontal, unknown
-
-    var allowsGameLaunch: Bool { self != .outer }
-    var isUnfolded: Bool { self == .unfoldedVertical || self == .unfoldedHorizontal }
-
-    #if DEBUG
-    static func injected(from value: String?) -> Self {
-        switch value {
-        case "outer": .outer
-        case "vertical": .unfoldedVertical
-        case "horizontal": .unfoldedHorizontal
-        default: .unknown
-        }
-    }
-    #endif
-}
-
 struct SceneGeometry: Equatable {
     struct Capacity: Equatable {
         let isNarrow: Bool
@@ -56,6 +38,16 @@ final class ScenePostureSource {
         posture = .unknown
         #endif
     }
+
+    #if DEBUG
+    func inject(_ url: URL) {
+        guard url.scheme == "supersemu", url.host == "debug-posture",
+              let value = url.pathComponents.last else { return }
+        let next = ScenePosture.injected(from: value)
+        guard next != .unknown || value == "unknown" else { return }
+        posture = next
+    }
+    #endif
 }
 #endif
 

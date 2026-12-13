@@ -1725,6 +1725,7 @@ targets:
       - App/FramePacer.swift
       - App/AudioRateControl.swift
       - App/EmulationLoop.swift
+      - App/ScenePlayLifecycle.swift
       - App/Diagnostics/DiagnosticsLog.swift
       - App/Diagnostics/N64Preset.swift
       - App/Diagnostics/N64Graphics.swift
@@ -1768,6 +1769,7 @@ targets:
       - App/FramePacer.swift
       - App/AudioRateControl.swift
       - App/EmulationLoop.swift
+      - App/ScenePlayLifecycle.swift
       - App/Diagnostics/DiagnosticsLog.swift
       - App/Diagnostics/N64Preset.swift
       - App/Diagnostics/N64Graphics.swift
@@ -1800,6 +1802,7 @@ targets:
     sources:
       - Tests/InputTests
       - App/SceneLayout.swift
+      - App/ScenePlayLifecycle.swift
       - App/Diagnostics/AppLog.swift
       - App/Input/AutoStateCheckpoint.swift
       - App/Input/PadInput.swift

@@ -28,9 +28,11 @@ struct EmulatorScreen: UIViewRepresentable {
 
     @AppStorage(N64Graphics.Key.screenLook) private var screenLook = N64Graphics.defaultScreenLook.rawValue
 
+    func makeCoordinator() -> GameSession { session }
+
     func makeUIView(context: Context) -> EmulatorScreenView {
         let view = EmulatorScreenView()
-        session.displayLayer = view.layer
+        session.attachDisplay(view.layer)
         return view
     }
 
@@ -38,6 +40,10 @@ struct EmulatorScreen: UIViewRepresentable {
         view.layer.apply(screenLook: session.screenLook(screenLook), scanlines: view.scanlines,
                          aspectRatio: session.displayAspectRatio)
         view.setNeedsLayout()
+    }
+
+    static func dismantleUIView(_ view: EmulatorScreenView, coordinator: GameSession) {
+        coordinator.detachDisplay(view.layer)
     }
 }
 #else
@@ -112,7 +118,7 @@ struct EmulatorScreen: NSViewRepresentable {
 
     func makeNSView(context: Context) -> EmulatorScreenView {
         let view = EmulatorScreenView()
-        session.displayLayer = view.layer
+        session.attachDisplay(view.layer)
         let input = session.input
         view.onWindowChange = { window in
             input.window = window

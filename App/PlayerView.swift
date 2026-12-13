@@ -3,9 +3,8 @@ import SupersEmuKit
 import SwiftUI
 
 struct PlayerView: View {
-    @State var session: GameSession
+    let session: GameSession
     let onExit: () -> Void
-    @Environment(\.scenePhase) private var scenePhase
     #if os(iOS)
     @Environment(\.sceneGeometry) private var sceneGeometry
     @Environment(ScenePostureSource.self) private var postureSource
@@ -35,6 +34,7 @@ struct PlayerView: View {
     }
 
     var body: some View {
+        @Bindable var session = session
         ZStack {
             Color.black.ignoresSafeArea()
             VStack(spacing: 0) {
@@ -68,11 +68,13 @@ struct PlayerView: View {
                         let band = TouchControlSizing.unfoldedBand(
                             layout: session.input.layout, posture: postureSource.posture,
                             availableSize: sceneGeometry.usableBounds.size)
-                        TouchControls(input: session.input, availableWidth: sceneGeometry.usableBounds.width, band: band)
+                        TouchControls(input: session.input, availableWidth: sceneGeometry.usableBounds.width,
+                                      band: band, touchReset: session.touchReset)
                             .frame(height: band.size.height)
                             .transition(.identity)
                     } else {
-                        TouchControls(input: session.input, availableWidth: playerWidth > 0 ? playerWidth : 375)
+                        TouchControls(input: session.input, availableWidth: playerWidth > 0 ? playerWidth : 375,
+                                      touchReset: session.touchReset)
                             .containerRelativeFrame(.horizontal)
                             .transition(.move(edge: .bottom).combined(with: .opacity))
                     }
@@ -128,7 +130,8 @@ struct PlayerView: View {
             if let conflict = session.pendingConflict {
                 VStack(spacing: 0) {
                     topBar
-                    SaveConflictPrompt(conflict: conflict) { session.resolveConflict($0) }
+                    SaveConflictPrompt(conflict: conflict) { session.resolveConflict(conflict, choice: $0) }
+                        .disabled(!session.allowsPlay)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             } else if session.isSyncing {
@@ -228,35 +231,17 @@ struct PlayerView: View {
             .preferredColorScheme(.dark)
         }
         .onChange(of: session.wantsExit) { _, exit in
-            if exit {
-                session.stop()
-                onExit()
-            }
+            if exit { onExit() }
         }
         .onAppear {
-            session.start()
             session.recordEvent("PlayerChrome full-screen \(chrome.isFullScreen ? "on" : "off")")
             topBarAutoHide.reveal()
         }
+        #if os(macOS)
         .onDisappear {
-            session.stop()
-            #if os(macOS)
             playerWindow.detach()
-            #endif
         }
-        .onChange(of: scenePhase) { _, phase in
-            switch phase {
-            case .background:
-                session.autosave()
-                session.pause()
-                session.appDidEnterBackground()
-            case .active:
-                session.appDidBecomeActive()
-                session.resume()
-            default:
-                break
-            }
-        }
+        #endif
     }
 
     /// Menus, prompts and the pointer resting on the bar keep the bar (and the Mac pointer) on screen.
@@ -273,10 +258,7 @@ struct PlayerView: View {
         let compact = false
         #endif
         return HStack(spacing: compact ? 8 : 16) {
-            Button {
-                session.stop()
-                onExit()
-            } label: {
+            Button(action: onExit) {
                 toolbarLabel("Library", systemImage: "chevron.left", compact: compact)
             }
             .fixedSize()
