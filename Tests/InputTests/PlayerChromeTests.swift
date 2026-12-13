@@ -9,6 +9,7 @@ final class PlayerChromeTests: XCTestCase {
                 XCTAssertTrue(noPad.showsTouchControls)
                 XCTAssertFalse(noPad.isFullScreen)
                 XCTAssertFalse(noPad.needsPlayerOneAssignment)
+                XCTAssertTrue(noPad.usesEdgeToEdgeTouchBackdrop(posture: posture))
                 for assignedToPlayerOne in [false, true] {
                     let connected = PlayerChrome.resolve(
                         controllerActive: assignedToPlayerOne, hideWhenControllerConnected: preference,
@@ -16,6 +17,7 @@ final class PlayerChromeTests: XCTestCase {
                     XCTAssertFalse(connected.showsTouchControls)
                     XCTAssertTrue(connected.isFullScreen)
                     XCTAssertEqual(connected.needsPlayerOneAssignment, !assignedToPlayerOne)
+                    XCTAssertFalse(connected.usesEdgeToEdgeTouchBackdrop(posture: posture))
                 }
             }
         }
@@ -26,6 +28,7 @@ final class PlayerChromeTests: XCTestCase {
             let chrome = PlayerChrome.resolve(controllerActive: false, hideWhenControllerConnected: true,
                                               hasTouchControls: true, posture: posture, hasConnectedController: true)
             XCTAssertEqual(chrome, PlayerChrome(showsTouchControls: true, isFullScreen: false))
+            XCTAssertFalse(chrome.usesEdgeToEdgeTouchBackdrop(posture: posture))
         }
     }
 
@@ -38,6 +41,7 @@ final class PlayerChromeTests: XCTestCase {
             XCTAssertTrue(touchOnly.isHalfFolded)
             XCTAssertTrue(touchOnly.showsTouchControls)
             XCTAssertFalse(touchOnly.isFullScreen)
+            XCTAssertFalse(touchOnly.usesEdgeToEdgeTouchBackdrop(posture: posture))
 
             for assignedToPlayerOne in [false, true] {
                 let withController = PlayerChrome.resolve(
