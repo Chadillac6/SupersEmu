@@ -5,6 +5,29 @@ final class DuoPostureTests: XCTestCase {
     private let innerPortrait = CGSize(width: 620, height: 720)
     private let innerLandscape = CGSize(width: 720, height: 620)
 
+    func testActiveFoldEngagesHalfFoldedLayoutWithoutASizeChange() {
+        var detector = DuoPostureDetector(machineIdentifier: "iPhone19,4")
+        for (hasActiveFold, expected) in [(false, ScenePosture.unfoldedVertical),
+                                          (true, .halfFolded), (false, .unfoldedVertical)] {
+            let posture = detector.evaluate(mode: .auto, sceneSize: innerPortrait, screenSize: innerPortrait,
+                                            isPhoneIdiom: true, hasActiveFold: hasActiveFold)
+            XCTAssertEqual(posture, expected)
+            XCTAssertEqual(HalfFoldedLayout.isActive(posture: posture, enabled: false), hasActiveFold)
+            XCTAssertTrue(HalfFoldedLayout.isActive(posture: posture, enabled: true))
+        }
+    }
+
+    func testActiveFoldRespectsDuoModeAndApplicationScene() {
+        var detector = DuoPostureDetector(machineIdentifier: "iPhone19,4")
+        let disabled = detector.evaluate(mode: .off, sceneSize: innerPortrait, screenSize: innerPortrait,
+                                         isPhoneIdiom: true, hasActiveFold: true)
+        XCTAssertEqual(disabled, .unknown)
+        XCTAssertFalse(HalfFoldedLayout.isActive(posture: disabled, enabled: true, duoMode: .off))
+        XCTAssertEqual(detector.evaluate(mode: .auto, sceneSize: innerPortrait, screenSize: innerPortrait,
+                                         isPhoneIdiom: true, isApplicationScene: false, hasActiveFold: true),
+                       .unfoldedVertical)
+    }
+
     func testAutoRecognizesInnerScreenOnFirstLaunchAndRemembersItWhenFolded() {
         var detector = DuoPostureDetector()
         XCTAssertEqual(detector.evaluate(mode: .auto, sceneSize: innerPortrait, screenSize: innerPortrait,

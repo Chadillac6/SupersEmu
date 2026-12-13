@@ -142,6 +142,7 @@ final class ScenePostureSource {
     @ObservationIgnored private var detector: DuoPostureDetector
     @ObservationIgnored private var injectedURLPosture: ScenePosture?
     @ObservationIgnored private weak var window: UIWindow?
+    @ObservationIgnored private var hasActiveFold = false
     private(set) var diagnostics: DisplayDiagnostics
     var posture: ScenePosture { diagnostics.posture }
 
@@ -169,7 +170,8 @@ final class ScenePostureSource {
         update()
     }
 
-    func update(sceneSize fallbackSize: CGSize = .zero) {
+    func update(sceneSize fallbackSize: CGSize = .zero, hasActiveFold: Bool? = nil) {
+        if let hasActiveFold { self.hasActiveFold = hasActiveFold }
         let scene = window?.windowScene
         let screen = scene?.screen.bounds.size ?? .zero
         let size = window?.bounds.size ?? fallbackSize
@@ -179,7 +181,8 @@ final class ScenePostureSource {
         let posture = injectedURLPosture ?? detector.evaluate(
             mode: mode, debugOverride: debugOverride, sceneSize: size, screenSize: screen,
             isPhoneIdiom: deviceIdiom == .phone, isPadIdiom: deviceIdiom == .pad || idiom == .pad,
-            isApplicationScene: scene?.session.role == .windowApplication)
+            isApplicationScene: scene?.session.role == .windowApplication,
+            hasActiveFold: self.hasActiveFold)
         if !wasDetected, detector.detectedDuoHardware, Self.machineIdentifier != "unknown" {
             UserDefaults.standard.set(Self.machineIdentifier, forKey: Self.detectedMachineKey)
         }

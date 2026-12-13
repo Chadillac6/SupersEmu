@@ -11,7 +11,7 @@ cat > "$temp_dir/devices.json" <<'JSON'
   "com.apple.CoreSimulator.SimRuntime.iOS-26-4":[{"name":"iPhone 17","udid":"P264"}],
   "com.apple.CoreSimulator.SimRuntime.iOS-26-10":[{"name":"iPhone 17","udid":"P2610"},{"name":"iPad mini (A17 Pro)","udid":"T2610"}],
   "com.apple.CoreSimulator.SimRuntime.iOS-27-1":[{"name":"iPhone Duo","udid":"P271"}],
-  "com.apple.CoreSimulator.SimRuntime.iOS-27-2":[{"name":"iPhone Duo","udid":"P272"},{"name":"iPad mini (A20 Pro)","udid":"T272"}],
+  "com.apple.CoreSimulator.SimRuntime.iOS-27-2":[{"name":"iPhone 18","udid":"P272O"},{"name":"iPhone Duo","udid":"P272"},{"name":"iPad mini (A20 Pro)","udid":"T272"}],
   "com.apple.CoreSimulator.SimRuntime.watchOS-26-2":[{"name":"Apple Watch Series 11 (46mm)","udid":"W"}]
 }}
 JSON
@@ -32,6 +32,7 @@ run_case 'uses the runtime matching the SDK' 26.2 0 $'iphone=P262\nipad=T262'
 run_case 'never picks a runtime newer than the SDK' 26.4 0 $'iphone=P262\nipad=T262'
 run_case 'compares versions numerically' 26.10 0 $'iphone=P2610\nipad=T2610'
 run_case 'uses the iOS 27.2 iPhone and iPad with Xcode 27.2' 27.2 0 $'iphone=P272\nipad=T272'
+run_case 'does not fall back to older devices without a Duo and iPad pair' 27.1 1 ''
 run_case 'falls back to an older runtime' 18.6 0 $'iphone=P18\nipad=T18'
 run_case 'fails without an iPhone and iPad pair' 17.0 1 ''
 

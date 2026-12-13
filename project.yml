@@ -1679,6 +1679,9 @@ targets:
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         # iOS only uses Apple's TLS (URLSession) and hashing: exempt. See docs/specs/distribution.md.
         "INFOPLIST_KEY_ITSAppUsesNonExemptEncryption[sdk=iphone*]": NO
+        # Xcode 27.0 and 27.1 both ship Swift 6.4; reserved regions require the iOS 27.1+ SDK.
+        "SWIFT_ACTIVE_COMPILATION_CONDITIONS[sdk=iphone*27.1*]": "$(inherited) SUPERSEMU_HAS_RESERVED_REGIONS"
+        "SWIFT_ACTIVE_COMPILATION_CONDITIONS[sdk=iphone*27.2*]": "$(inherited) SUPERSEMU_HAS_RESERVED_REGIONS"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         TARGETED_DEVICE_FAMILY: "1,2"
         ENABLE_APP_SANDBOX: NO

@@ -66,6 +66,22 @@ private struct IOSSceneLayout<Content: View>: View {
     @State private var windowGeometry = SceneGeometry()
     @ViewBuilder let content: () -> Content
 
+    private struct GeometrySample: Equatable {
+        let geometry: SceneGeometry
+        let hasActiveFold: Bool
+
+        init(_ proxy: GeometryProxy) {
+            geometry = SceneGeometry(usableSize: proxy.size, safeAreaInsets: proxy.safeAreaInsets)
+            #if SUPERSEMU_HAS_RESERVED_REGIONS
+            if #available(iOS 27.1, *) {
+                hasActiveFold = !proxy.reservedRegions(kind: .division).isEmpty
+                return
+            }
+            #endif
+            hasActiveFold = false
+        }
+    }
+
     var body: some View {
         content()
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -75,11 +91,11 @@ private struct IOSSceneLayout<Content: View>: View {
             .environment(postureSource)
             .background {
                 Color.clear
-                    .onGeometryChange(for: SceneGeometry.self) { proxy in
-                        SceneGeometry(usableSize: proxy.size, safeAreaInsets: proxy.safeAreaInsets)
+                    .onGeometryChange(for: GeometrySample.self) { proxy in
+                        GeometrySample(proxy)
                     } action: {
-                        windowGeometry = $0
-                        postureSource.update(sceneSize: $0.usableBounds.size)
+                        windowGeometry = $0.geometry
+                        postureSource.update(sceneSize: $0.geometry.usableBounds.size, hasActiveFold: $0.hasActiveFold)
                     }
                     .ignoresSafeArea(.keyboard, edges: .bottom)
             }
