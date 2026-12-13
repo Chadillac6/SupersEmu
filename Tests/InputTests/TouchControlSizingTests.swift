@@ -108,6 +108,63 @@ final class TouchControlSizingTests: XCTestCase {
         }
     }
 
+    func testPortraitFaceButtonsGrowAndFitAtEachSize() {
+        for system in SystemID.allCases {
+            for availableWidth: CGFloat in [320, 402, 750] {
+                let diameters = TouchButtonSize.allCases.map { buttonSize in
+                    let width = TouchControlSizing.requiredPortraitWidth(system: system, buttonSize: buttonSize)
+                    let scale = TouchControlSizing.portraitScale(availableWidth: availableWidth, requiredWidth: width)
+                    XCTAssertLessThanOrEqual(width * scale + 24, availableWidth + 0.001)
+                    return 62 * buttonSize.multiplier * scale
+                }
+                XCTAssertLessThan(diameters[0], diameters[1], "\(system), \(availableWidth)")
+                XCTAssertLessThan(diameters[1], diameters[2], "\(system), \(availableWidth)")
+            }
+        }
+    }
+
+    func testFaceButtonsGrowAndFitInUnfoldedAndHalfFoldedBands() {
+        let safeSize = CGSize(width: 600, height: 390)
+        let faceCluster = UnfoldedTouchCluster.diamond(["X", "Y", "A", "B"])
+        let layout = ConsoleLayout.forSystem(.snes)
+        let bands = TouchButtonSize.allCases.map { buttonSize in
+            [
+                TouchControlSizing.unfoldedBand(layout: layout, posture: .unfoldedVertical,
+                                                availableSize: safeSize, buttonSize: buttonSize),
+                TouchControlSizing.unfoldedBand(layout: layout, posture: .unfoldedHorizontal,
+                                                availableSize: safeSize, buttonSize: buttonSize),
+                TouchControlSizing.halfFoldedBand(layout: layout, availableSize: safeSize,
+                                                   buttonSize: buttonSize),
+            ]
+        }
+        for mode in bands[0].indices {
+            let diameters = bands.map { options in
+                let band = options[mode]
+                assertUnfoldedStacksFit(band)
+                XCTAssertLessThanOrEqual(band.size.width, safeSize.width)
+                XCTAssertLessThanOrEqual(band.size.height, safeSize.height)
+                return TouchControlSizing.unfoldedControlSize(in: faceCluster, buttonSize: band.buttonSize).width
+                    * band.scale
+            }
+            XCTAssertLessThan(diameters[0], diameters[1])
+            XCTAssertLessThan(diameters[1], diameters[2])
+        }
+    }
+
+    func testInwardReachUsesAvailableSpaceWithoutShrinkingControls() {
+        let natural = TouchButtonReach.natural
+        let inward = TouchButtonReach.inward
+        let naturalGap: CGFloat = 8
+        let controlWidth: CGFloat = 360
+        let deckWidth = controlWidth + 2 * natural.groupGap(naturalGap)
+        let minimumInwardWidth = controlWidth + 2 * inward.groupGap(naturalGap)
+
+        XCTAssertEqual(natural.inset(availableWidth: deckWidth, minimumWidth: deckWidth, limit: 10), 0)
+        XCTAssertEqual(inward.inset(availableWidth: deckWidth, minimumWidth: minimumInwardWidth, limit: 10), 4)
+        XCTAssertEqual(inward.inset(availableWidth: 500, minimumWidth: minimumInwardWidth, limit: 10), 10)
+        XCTAssertEqual(inward.inset(availableWidth: 350, minimumWidth: minimumInwardWidth, limit: 10), 0)
+    }
+
     private func assertUnfoldedStacksFit(_ band: TouchControlSizing.UnfoldedBand) {
         typealias Band = TouchControlSizing.UnfoldedBand
         func stack(_ sizes: [CGSize], horizontally: Bool, gap: CGFloat) -> CGSize {
@@ -120,7 +177,7 @@ final class TouchControlSizingTests: XCTestCase {
         let gap = Band.gap * band.scale
         let groups = band.groups.map { group in
             let clusters = group.map { cluster in
-                let base = TouchControlSizing.unfoldedControlSize(in: cluster)
+                let base = TouchControlSizing.unfoldedControlSize(in: cluster, buttonSize: band.buttonSize)
                 let control = CGSize(width: base.width * band.scale, height: base.height * band.scale)
                 switch cluster {
                 case .dpad, .stick: return control
