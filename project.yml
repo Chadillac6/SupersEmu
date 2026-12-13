@@ -1806,6 +1806,7 @@ targets:
       - App/Saves/SaveSlotStore.swift
       - App/Saves/SaveSlotNavigator.swift
       - App/Input/TouchZones.swift
+      - App/Input/TouchContacts.swift
       - App/Input/ConsoleLayout.swift
       - App/Input/ControllerAssignments.swift
       - App/Input/InputMapping.swift

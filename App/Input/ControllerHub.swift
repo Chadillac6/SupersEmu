@@ -28,6 +28,7 @@ final class ControllerHub {
 
     private(set) var controllers: [Controller] = []
     private(set) var assignments = ControllerAssignments(portCount: Int(SEInputPortCount))
+    var hasConnectedController: Bool { !controllers.isEmpty }
     @ObservationIgnored private var gcByID: [String: GCController] = [:]
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
     #if DEBUG

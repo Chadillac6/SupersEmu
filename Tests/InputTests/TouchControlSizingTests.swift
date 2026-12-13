@@ -2,6 +2,34 @@ import XCTest
 import SupersEmuKit
 
 final class TouchControlSizingTests: XCTestCase {
+    func testEveryIOSConsoleFitsUnfoldedBandsAndRetainsAllControls() {
+        let cases: [(ScenePosture, CGSize, CGFloat)] = [
+            (.unfoldedVertical, CGSize(width: 320, height: 630), 0.32),
+            (.unfoldedVertical, CGSize(width: 600, height: 820), 0.32),
+            (.unfoldedHorizontal, CGSize(width: 600, height: 290), 0.40),
+            (.unfoldedHorizontal, CGSize(width: 820, height: 370), 0.40),
+        ]
+        for system in ConsoleLayout.systems(on: .iOS) {
+            let layout = ConsoleLayout.forSystem(system)
+            for (posture, safeSize, maxHeightShare) in cases {
+                let band = TouchControlSizing.unfoldedBand(layout: layout, posture: posture, availableSize: safeSize)
+                XCTAssertGreaterThan(band.scale, 0)
+                XCTAssertLessThanOrEqual(band.size.width, safeSize.width + 0.001)
+                XCTAssertLessThanOrEqual(band.size.height, safeSize.height * maxHeightShare + 0.001)
+                XCTAssertEqual(band.arrangesGroupsHorizontally, posture == .unfoldedHorizontal)
+                let controls = band.groups.flatMap { $0.flatMap { $0.rows.flatMap { $0 } } }
+                XCTAssertEqual(controls.sorted(), layout.controls.map(\.id).sorted(), "\(system), \(posture)")
+            }
+        }
+    }
+
+    func testUnmeasuredSceneReservesNoBand() {
+        let band = TouchControlSizing.unfoldedBand(layout: .forSystem(.n64), posture: .unfoldedVertical,
+                                                  availableSize: .zero)
+        XCTAssertEqual(band.scale, 0)
+        XCTAssertEqual(band.size, .zero)
+    }
+
     func testSNESPortraitScaleFits402PointWidth() {
         let requiredWidth = TouchControlSizing.requiredPortraitWidth(system: .snes)
         let scale = TouchControlSizing.portraitScale(availableWidth: 402, requiredWidth: requiredWidth)

@@ -2,6 +2,63 @@ import Foundation
 import SupersEmuKit
 
 enum TouchControlSizing {
+    struct UnfoldedBand {
+        let scale: CGFloat
+        let size: CGSize
+        let groups: [[UnfoldedTouchCluster]]
+        let arrangesGroupsHorizontally: Bool
+
+        static let horizontalInset: CGFloat = 12
+        static let verticalInset: CGFloat = 8
+        static let gap: CGFloat = 6
+        static let groupGap: CGFloat = 10
+    }
+
+    static func unfoldedBand(layout: ConsoleLayout, posture: ScenePosture, availableSize: CGSize) -> UnfoldedBand {
+        let groups = layout.unfoldedTouchClusters
+        let wide = posture == .unfoldedHorizontal
+        let groupSizes = groups.map { group in
+            let sizes = group.map(unfoldedClusterSize)
+            let gaps = CGFloat(sizes.count - 1) * UnfoldedBand.gap
+            return wide
+                ? CGSize(width: sizes.reduce(gaps) { $0 + $1.width }, height: sizes.map(\.height).max() ?? 0)
+                : CGSize(width: sizes.map(\.width).max() ?? 0, height: sizes.reduce(gaps) { $0 + $1.height })
+        }
+        let width = groupSizes.reduce(CGFloat(groupSizes.count - 1) * UnfoldedBand.groupGap) { $0 + $1.width }
+        let height = groupSizes.map(\.height).max() ?? 0
+        let maximumHeight = min(wide ? 144 : 208, availableSize.height * (wide ? 0.40 : 0.32))
+        let widthBudget = max(0, availableSize.width - 2 * UnfoldedBand.horizontalInset)
+        let heightBudget = max(0, maximumHeight - 2 * UnfoldedBand.verticalInset)
+        let scale = min(wide ? 1.0 : 1.15, widthBudget / width, heightBudget / height)
+        let size = scale > 0
+            ? CGSize(width: width * scale + 2 * UnfoldedBand.horizontalInset,
+                     height: height * scale + 2 * UnfoldedBand.verticalInset)
+            : .zero
+        return UnfoldedBand(scale: scale, size: size, groups: groups, arrangesGroupsHorizontally: wide)
+    }
+
+    static func unfoldedControlSize(in cluster: UnfoldedTouchCluster) -> CGSize {
+        switch cluster {
+        case .dpad: CGSize(width: 96, height: 96)
+        case .stick: CGSize(width: 72, height: 72)
+        case .cButtons: CGSize(width: 32, height: 32)
+        case .pills: CGSize(width: 46, height: 27)
+        case .buttons, .diamond: CGSize(width: 42, height: 42)
+        }
+    }
+
+    private static func unfoldedClusterSize(_ cluster: UnfoldedTouchCluster) -> CGSize {
+        let control = unfoldedControlSize(in: cluster)
+        switch cluster {
+        case .dpad, .stick: return control
+        default:
+            let rows = cluster.rows
+            let columns = rows.map(\.count).max() ?? 0
+            return CGSize(width: CGFloat(columns) * control.width + CGFloat(columns - 1) * UnfoldedBand.gap,
+                          height: CGFloat(rows.count) * control.height + CGFloat(rows.count - 1) * UnfoldedBand.gap)
+        }
+    }
+
     static func portraitScale(availableWidth: CGFloat, requiredWidth: CGFloat) -> CGFloat {
         min(1.3, max(0.75, (availableWidth - 24) / requiredWidth))
     }

@@ -1,6 +1,34 @@
 import XCTest
 
 final class PlayerChromeTests: XCTestCase {
+    func testUnfoldedOverridesPreferenceAndPortOnlyWhenAPadIsConnected() {
+        for posture in [ScenePosture.unfoldedVertical, .unfoldedHorizontal] {
+            for preference in [false, true] {
+                let noPad = PlayerChrome.resolve(controllerActive: false, hideWhenControllerConnected: preference,
+                                                 hasTouchControls: true, posture: posture)
+                XCTAssertTrue(noPad.showsTouchControls)
+                XCTAssertFalse(noPad.isFullScreen)
+                XCTAssertFalse(noPad.needsPlayerOneAssignment)
+                for assignedToPlayerOne in [false, true] {
+                    let connected = PlayerChrome.resolve(
+                        controllerActive: assignedToPlayerOne, hideWhenControllerConnected: preference,
+                        hasTouchControls: true, posture: posture, hasConnectedController: true)
+                    XCTAssertFalse(connected.showsTouchControls)
+                    XCTAssertTrue(connected.isFullScreen)
+                    XCTAssertEqual(connected.needsPlayerOneAssignment, !assignedToPlayerOne)
+                }
+            }
+        }
+    }
+
+    func testUnknownAndOuterPosturesIgnorePadsWithoutPlayerOneAssignment() {
+        for posture in [ScenePosture.unknown, .outer] {
+            let chrome = PlayerChrome.resolve(controllerActive: false, hideWhenControllerConnected: true,
+                                              hasTouchControls: true, posture: posture, hasConnectedController: true)
+            XCTAssertEqual(chrome, PlayerChrome(showsTouchControls: true, isFullScreen: false))
+        }
+    }
+
     func testResolveControllerAndSettingGoesFullScreen() {
         let chrome = PlayerChrome.resolve(controllerActive: true, hideWhenControllerConnected: true, hasTouchControls: true)
         XCTAssertEqual(chrome, PlayerChrome(showsTouchControls: false, isFullScreen: true))
