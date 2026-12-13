@@ -13,6 +13,7 @@ struct PlayerView: View {
     @State private var hub = ControllerHub.shared
     @State private var playerWidth: CGFloat = 0
     private var isUnfolded: Bool { postureSource.posture.isUnfolded }
+    private static let touchDeckBackdrop = Color(white: 0.08)
     #endif
     @AppStorage(DiagnosticsSettings.Key.showPerformanceOverlay)
     private var showPerformanceOverlay = DiagnosticsSettings.Default.showPerformanceOverlay
@@ -35,10 +36,19 @@ struct PlayerView: View {
         #endif
     }
 
+    private var playerBackdrop: Color {
+        #if os(iOS)
+        if chrome.usesEdgeToEdgeTouchBackdrop(posture: postureSource.posture) {
+            return Self.touchDeckBackdrop
+        }
+        #endif
+        return .black
+    }
+
     var body: some View {
         @Bindable var session = session
         ZStack {
-            Color.black.ignoresSafeArea()
+            playerBackdrop.ignoresSafeArea()
             Group {
                 #if os(iOS)
                 if chrome.isHalfFolded {
@@ -299,7 +309,7 @@ struct PlayerView: View {
         .lineLimit(1)
         .padding(.horizontal, compact ? 8 : 16)
         .padding(.vertical, 10)
-        .background(.black)
+        .background(playerBackdrop, ignoresSafeAreaEdges: .all)
     }
 
     /// Cheats and Swap Disc live in the in-game menu; their keyboard shortcuts still work from the game.
@@ -415,7 +425,7 @@ struct PlayerView: View {
                     Spacer(minLength: 0)
                 }
                 .frame(maxWidth: .infinity, minHeight: metrics.bottomHeight, maxHeight: metrics.bottomHeight)
-                .background(Color(white: 0.08))
+                .background(Self.touchDeckBackdrop)
                 .accessibilityIdentifier("half-fold-touch-deck")
             } else {
                 Color.black

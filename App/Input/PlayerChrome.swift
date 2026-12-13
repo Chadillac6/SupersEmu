@@ -11,6 +11,10 @@ struct PlayerChrome: Equatable {
     /// UserDefaults/AppStorage key for the setting; default true.
     static let hideTouchControlsKey = "hideTouchControlsWithController"
 
+    func usesEdgeToEdgeTouchBackdrop(posture: ScenePosture) -> Bool {
+        posture.isUnfolded && showsTouchControls && !isHalfFolded
+    }
+
     static func resolve(controllerActive: Bool, hideWhenControllerConnected: Bool, hasTouchControls: Bool,
                         posture: ScenePosture = .unknown, hasConnectedController: Bool = false,
                         halfFoldedEnabled: Bool = false, duoMode: DuoMode = .auto) -> PlayerChrome {

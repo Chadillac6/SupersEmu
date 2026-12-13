@@ -88,6 +88,11 @@ private struct IOSSceneLayout<Content: View>: View {
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
+            .background {
+                if postureSource.posture.isUnfolded {
+                    Brand.Colors.paper.ignoresSafeArea()
+                }
+            }
             .onReceive(NotificationCenter.default.publisher(for: UIScreen.modeDidChangeNotification)) { _ in
                 postureSource.update()
             }
