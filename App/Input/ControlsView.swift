@@ -28,6 +28,8 @@ struct ControlsView: View {
     #if os(iOS)
     @Environment(ScenePostureSource.self) private var postureSource
     @AppStorage(PlayerChrome.hideTouchControlsKey) private var hideTouchControls = true
+    @AppStorage(TouchButtonSize.settingKey) private var touchButtonSize: TouchButtonSize = .medium
+    @AppStorage(TouchButtonReach.settingKey) private var touchButtonReach: TouchButtonReach = .natural
     @State private var copiedDisplayDiagnostics = false
     @AppStorage(HalfFoldedLayout.settingKey) private var halfFoldedMode = false
     #endif
@@ -56,6 +58,7 @@ struct ControlsView: View {
     var body: some View {
         Form {
             #if os(iOS)
+            touchPreferences
             if fixedSystem == nil {
                 duoSettings
             } else if postureSource.mode != .off && postureSource.posture.isDuoDevice {
@@ -168,6 +171,23 @@ struct ControlsView: View {
     }
 
     #if os(iOS)
+    private var touchPreferences: some View {
+        Section("Virtual Controls") {
+            Picker("Button Size", selection: $touchButtonSize) {
+                Text("Small").tag(TouchButtonSize.small)
+                Text("Medium").tag(TouchButtonSize.medium)
+                Text("Large").tag(TouchButtonSize.large)
+            }
+            .accessibilityIdentifier("controls-touch-button-size")
+
+            Picker("Thumb Reach", selection: $touchButtonReach) {
+                Text("Natural").tag(TouchButtonReach.natural)
+                Text("Inward").tag(TouchButtonReach.inward)
+            }
+            .accessibilityIdentifier("controls-touch-button-reach")
+        }
+    }
+
     private var duoSettings: some View {
         @Bindable var postureSource = postureSource
         let showsHalfFolded = postureSource.mode != .off && postureSource.posture.isDuoDevice
