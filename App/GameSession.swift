@@ -96,6 +96,8 @@ final class GameSession {
     private(set) var allowsPlay = false
     private(set) var touchReset = 0
     @ObservationIgnored private var suppressHeldInput = false
+    @ObservationIgnored private var needsCheatRefresh = false
+    @ObservationIgnored private var cheatRefreshTask: Task<Void, Never>?
     @ObservationIgnored private var scenePhase = ScenePlayLifecycle.Phase.inactive
     @ObservationIgnored private var lifecycleCheckpoint = LifecycleCheckpoint()
     @ObservationIgnored private var isStopping = false
@@ -255,8 +257,7 @@ final class GameSession {
         if coreSupportsCheats {
             async let bundled = BundledCheatLibrary.shared.matches(gameID: gameID, system: systemID, romURL: romURL)
             let saved = await CheatLibrary.shared.load(gameID)
-            cheats = saved.filter { !BundledCheat.isSelection($0) }
-            bundledSelections = Dictionary(uniqueKeysWithValues: saved.filter(BundledCheat.isSelection).map { ($0.id, $0) })
+            setSavedCheats(saved)
             bundledCheats = await bundled
         }
         diskCount = hostInfo.diskCount
@@ -364,6 +365,24 @@ final class GameSession {
 
     var systemID: SystemID { SystemID(rawValue: Self.system(for: game)) ?? .snes }
     var supportsCheats: Bool { coreSupportsCheats }
+
+    private func setSavedCheats(_ records: [CheatRecord]) {
+        cheats = records.filter { !BundledCheat.isSelection($0) }
+        bundledSelections = Dictionary(uniqueKeysWithValues: records.filter(BundledCheat.isSelection).map { ($0.id, $0) })
+    }
+
+    private func refreshCheatsAfterFold() {
+        guard cheatRefreshTask == nil else { return }
+        needsCheatRefresh = false
+        cheatRefreshTask = Task { [weak self, gameID = game.id] in
+            let records = await CheatLibrary.shared.load(gameID)
+            guard let self, !self.isStopping else { return }
+            self.cheatRefreshTask = nil
+            self.setSavedCheats(records)
+            self.applyCheats()
+            self.resume()
+        }
+    }
     /// At least one cheat is changing the game right now (shown as a "Cheats on" badge).
     var cheatsActive: Bool { cheatStates.values.contains { $0 == .applied || $0 == .sent } }
 
@@ -601,6 +620,10 @@ final class GameSession {
         guard allowsPlay, !isStopping, !isSyncing, let host, hasStarted, !isPresentationRunning,
               !isChoosingDisc, !isChoosingCheat, !isShowingSaveSlots, !isMenuOpen, disconnectedController == nil
         else { return }
+        if needsCheatRefresh || cheatRefreshTask != nil {
+            if needsCheatRefresh { refreshCheatsAfterFold() }
+            return
+        }
         performanceStats.resetBaseline()
         autoGraphicsWatch?.restartGracePeriod()
         if host.audioEnabled { host.startAudioEngineIfNeeded() }
@@ -744,6 +767,7 @@ final class GameSession {
         }
         if transition.folded {
             recordEvent("scene folded")
+            needsCheatRefresh = coreSupportsCheats
             isMenuOpen = false
             isShowingControls = false
             isConfirmingRestart = false
