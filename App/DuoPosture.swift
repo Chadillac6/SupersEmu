@@ -42,7 +42,7 @@ struct DuoPostureDetector {
 
     mutating func evaluate(mode: DuoMode, debugOverride: String? = nil, sceneSize: CGSize,
                            screenSize: CGSize, isPhoneIdiom: Bool, isPadIdiom: Bool = false,
-                           isApplicationScene: Bool = true) -> ScenePosture {
+                           isApplicationScene: Bool = true, hasActiveFold: Bool = false) -> ScenePosture {
         #if DEBUG
         let injected = ScenePosture.injected(from: debugOverride)
         if injected != .unknown { return injected }
@@ -64,6 +64,7 @@ struct DuoPostureDetector {
                 }
         }
         guard mode == .enabled || detectedDuoHardware else { return .unknown }
+        if isApplicationScene, hasActiveFold { return .halfFolded }
 
         let size = NormalizedScreenSize(sceneSize) != nil ? sceneSize : screenSize
         guard let metrics = NormalizedScreenSize(size) else { return .unknown }
