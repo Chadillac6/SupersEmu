@@ -64,6 +64,7 @@ run_case() {
 
 acquisition_annotation='[{"annotation_level":"failure","message":"The job was not acquired by Runner of type hosted even after multiple attempts"}]'
 unacquired='{"id":9,"name":"Build and test iOS app","labels":["macos-15"],"conclusion":"cancelled","runner_id":0,"steps":[]}'
+unacquired_xcode='{"id":9,"name":"Build and test iOS app","labels":["xcode-27"],"conclusion":"cancelled","runner_id":0,"steps":[]}'
 gate='{"id":10,"name":"Mac and server checks","labels":["ubuntu-latest"],"conclusion":"failure","runner_id":123}'
 tests_failed='{"id":11,"name":"Test Mac app and server","labels":["macos-15"],"conclusion":"failure","runner_id":123,"steps":[{"name":"Test Mac app","conclusion":"failure"}]}'
 split="{\"jobs\":[$unacquired,$gate]}"
@@ -76,6 +77,7 @@ if [[ $# == 5 ]]; then
 fi
 
 run_case 'retries the unacquired simulator job and its dependent gate' rerun 'Requested a retry' "$split"
+run_case 'retries the unacquired xcode-27 simulator job and its dependent gate' rerun 'Requested a retry' "{\"jobs\":[$unacquired_xcode,$gate]}"
 run_case 'retries an unacquired Mac job when there is no separate gate' rerun 'Requested a retry' "$single"
 HEAD_OWNER=fork-owner HEAD_REPO_ID=8 run_case 'identifies a fork PR even without a linked PR in the event' rerun 'Requested a retry' "$split"
 ATTEMPT=2 run_case 'allows one more retry after another acquisition failure' rerun 'Requested a retry' "$split"
