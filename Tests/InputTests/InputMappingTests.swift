@@ -66,6 +66,14 @@ final class InputMappingTests: XCTestCase {
         XCTAssertEqual(output.leftStick, .zero)
     }
 
+    func testSuspensionNeutralityIgnoresUnmappedAxesButNotEffectiveInput() {
+        let drift = PadState(rightStick: [0.3, 0])
+        XCTAssertTrue(InputMapper.output(for: drift, layout: snes, bindings: snes.defaults).isNeutralAfterSuspension)
+        XCTAssertFalse(InputMapper.output(for: drift, layout: n64, bindings: n64.defaults).isNeutralAfterSuspension)
+        let held = PadState(pressed: [.south])
+        XCTAssertFalse(InputMapper.output(for: held, layout: snes, bindings: snes.defaults).isNeutralAfterSuspension)
+    }
+
     func testKeyboardArrowsDriveTheN64Stick() {
         let bindings = InputMappings().bindings(for: n64, controllerType: ControllerType.keyboard, gameID: nil)
         let output = InputMapper.output(for: PadState(pressed: [.dpadUp]), layout: n64, bindings: bindings)

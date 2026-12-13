@@ -16,6 +16,7 @@ struct TouchControls: View {
     let input: GameInput
     let availableWidth: CGFloat
     var band: TouchControlSizing.UnfoldedBand?
+    var touchReset = 0
     @Environment(\.sceneGeometry) private var sceneGeometry
     @State private var model = TouchPadModel()
     @State private var frames: [String: CGRect] = [:]
@@ -55,7 +56,8 @@ struct TouchControls: View {
         .coordinateSpace(name: Self.coordinateSpace)
         .overlay {
             GeometryReader { geometry in
-                TouchPadSurface(input: input, model: model, zones: touchZones, frame: geometry.frame(in: .global))
+                TouchPadSurface(input: input, model: model, zones: touchZones, frame: geometry.frame(in: .global),
+                                touchReset: touchReset)
             }
         }
         .onPreferenceChange(TouchZoneFramesKey.self) { frames = $0 }
@@ -482,15 +484,16 @@ private struct TouchPadSurface: UIViewRepresentable {
     let model: TouchPadModel
     let zones: [TouchZone]
     let frame: CGRect
+    let touchReset: Int
 
     func makeUIView(context: Context) -> TouchPadSurfaceView {
         let view = TouchPadSurfaceView()
-        view.configure(input: input, model: model, zones: zones, frame: frame)
+        view.configure(input: input, model: model, zones: zones, frame: frame, touchReset: touchReset)
         return view
     }
 
     func updateUIView(_ view: TouchPadSurfaceView, context: Context) {
-        view.configure(input: input, model: model, zones: zones, frame: frame)
+        view.configure(input: input, model: model, zones: zones, frame: frame, touchReset: touchReset)
     }
 
     static func dismantleUIView(_ view: TouchPadSurfaceView, coordinator: ()) {
@@ -504,6 +507,7 @@ private final class TouchPadSurfaceView: UIView {
     private var model: TouchPadModel?
     private var contacts = TouchContacts<ObjectIdentifier>()
     private var surfaceFrame: CGRect?
+    private var touchReset = 0
     private let feedback = UIImpactFeedbackGenerator(style: .light)
 
     override init(frame: CGRect) {
@@ -516,8 +520,9 @@ private final class TouchPadSurfaceView: UIView {
         fatalError("init(coder:) is not supported")
     }
 
-    func configure(input: GameInput, model: TouchPadModel, zones: [TouchZone], frame: CGRect) {
-        if self.input !== input || surfaceFrame != frame { cancelTouches() }
+    func configure(input: GameInput, model: TouchPadModel, zones: [TouchZone], frame: CGRect, touchReset: Int) {
+        if self.input !== input || surfaceFrame != frame || self.touchReset != touchReset { cancelTouches() }
+        self.touchReset = touchReset
         self.input = input
         self.model = model
         surfaceFrame = frame

@@ -89,6 +89,7 @@ struct RootView: View {
     #if os(iOS)
     @Environment(ScenePostureSource.self) private var postureSource
     @State private var showsUnfoldPrompt = false
+    @State private var showsSuspendedGamePrompt = false
     #endif
     #if os(macOS)
     @State private var systemAppearance = SystemAppearance()
@@ -96,7 +97,10 @@ struct RootView: View {
     @State private var pendingUpdateNotice: PendingUpdateNotice?
     #endif
     @AppStorage("onboardingSkipped") private var onboardingSkipped = false
-    @State private var playing: LaunchRequest?
+    @State private var playing: GameSession?
+    @State private var preparingLaunch: UUID?
+    @State private var isClosingGame = false
+    @State private var lifecycle = ScenePlayLifecycle()
     @State private var showsLaunchSplash = LaunchSplash.claimColdLaunch()
 
     /// M0 flows (and test launches with SUPERSEMU_IMPORT_DIR) go straight to the local library.
@@ -106,15 +110,11 @@ struct RootView: View {
     }
 
     var body: some View {
-        Group {
-            if let launch = playing {
-                PlayerView(session: GameSession(game: launch.game, startFresh: launch.startFresh,
-                                                  keepLocalOver: launch.keepLocalOver)) {
-                    playing = nil
-                    library.refresh()
-                    downloads.reload()
-                }
-            } else if showsOnboarding {
+        ZStack {
+            if let session = playing, !lifecycle.needsResume {
+                PlayerView(session: session, onExit: endGame)
+                    .disabled(isClosingGame)
+            } else if showsOnboarding && !lifecycle.needsResume {
                 OnboardingView { onboardingSkipped = true }
             } else {
                 LibraryView(
@@ -122,6 +122,11 @@ struct RootView: View {
                     onStartFresh: { game in Task { await launch(game, startFresh: true) } },
                     onKeepLocal: { game, remote in Task { await launch(game, keepLocalOver: remote) } }
                 )
+                #if os(iOS)
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    if lifecycle.needsResume { foldResumeBanner }
+                }
+                #endif
             }
         }
         #if os(iOS)
@@ -130,6 +135,17 @@ struct RootView: View {
         } message: {
             Text("Open your device, then choose the game again.")
         }
+        .alert("Game paused", isPresented: $showsSuspendedGamePrompt) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Resume or end the paused session from the library before starting another game.")
+        }
+        #if DEBUG
+        .onOpenURL { url in
+            postureSource.inject(url)
+            updatePlayContext()
+        }
+        #endif
         #endif
         #if os(macOS)
         .environment(\.colorScheme, playing != nil ? .dark : systemAppearance.colorScheme)
@@ -170,6 +186,12 @@ struct RootView: View {
         .onChange(of: playing != nil) { _, isPlaying in
             if isPlaying { showsLaunchSplash = false }
         }
+        .onChange(of: playContext, initial: true) { _, _ in updatePlayContext() }
+        .onDisappear {
+            preparingLaunch = nil
+            if playing == nil { lifecycle.clearGame() }
+            endGame()
+        }
         // Every successful refresh (including a LAN -> public URL switch) retries queued saves; overlapping
         // flushes coalesce inside the engine.
         .onChange(of: server.lastRefreshed) { _, refreshed in
@@ -191,30 +213,101 @@ struct RootView: View {
 
     /// Disc games need their BIOS in the system directory before the core loads them.
     private func launch(_ game: Game, startFresh: Bool = false, keepLocalOver: SaveRevision? = nil) async {
-        guard canLaunchGame() else { return }
-        if let system = downloads.downloaded[game.id]?.detail.game.system, system.requiresBIOS {
-            await bios.sync(using: server)
-            guard canLaunchGame() else { return }
-            guard !bios.isMissing(system) else { return }
-        }
-        playing = LaunchRequest(game: game, startFresh: startFresh, keepLocalOver: keepLocalOver)
-    }
-
-    private func canLaunchGame() -> Bool {
+        updatePlayContext()
         #if os(iOS)
-        guard postureSource.posture.allowsGameLaunch else {
-            showsUnfoldPrompt = true
-            return false
+        if lifecycle.needsResume, lifecycle.offersResume {
+            showsSuspendedGamePrompt = true
+            return
         }
         #endif
-        return true
+        guard playing == nil, preparingLaunch == nil, !isClosingGame else { return }
+        guard lifecycle.allowsPlay else {
+            #if os(iOS)
+            showsUnfoldPrompt = !playContext.posture.allowsGameLaunch
+            #endif
+            return
+        }
+        let request = UUID()
+        preparingLaunch = request
+        defer {
+            if preparingLaunch == request { preparingLaunch = nil }
+        }
+        if let system = downloads.downloaded[game.id]?.detail.game.system, system.requiresBIOS {
+            await bios.sync(using: server)
+            guard preparingLaunch == request else { return }
+            updatePlayContext()
+            guard !bios.isMissing(system) else {
+                lifecycle.clearGame()
+                return
+            }
+        }
+        playing = GameSession(game: game, startFresh: startFresh, keepLocalOver: keepLocalOver)
+        updatePlayContext()
     }
 
-    private struct LaunchRequest {
-        let game: Game
-        let startFresh: Bool
-        var keepLocalOver: SaveRevision?
+    private var playContext: ScenePlayLifecycle.Context {
+        #if os(iOS)
+        .init(phase: scenePhase == .active ? .active : scenePhase == .background ? .background : .inactive,
+              posture: postureSource.posture)
+        #else
+        .init(phase: scenePhase == .background ? .background : .active, posture: .unknown)
+        #endif
     }
+
+    private func updatePlayContext() {
+        let update = lifecycle.update(playContext, hasGame: playing != nil || preparingLaunch != nil)
+        playing?.updateScene(allowsPlay: lifecycle.allowsPlay, phase: lifecycle.context.phase, transition: update)
+        if update.folded { library.refresh() }
+    }
+
+    private func endGame() {
+        guard !isClosingGame, let session = playing else { return }
+        isClosingGame = true
+        Task {
+            await session.stop()
+            playing = nil
+            lifecycle.clearGame()
+            isClosingGame = false
+            library.refresh()
+            downloads.reload()
+        }
+    }
+
+    #if os(iOS)
+    private var foldResumeBanner: some View {
+        HStack {
+            if let session = playing {
+                Text(session.game.title).lineLimit(1)
+            } else {
+                Text("Game launch paused")
+            }
+            Spacer()
+            if lifecycle.offersResume {
+                Button("Resume") {
+                    updatePlayContext()
+                    guard lifecycle.resume() else { return }
+                    updatePlayContext()
+                }
+                .buttonStyle(BrandPrimaryButtonStyle())
+                .disabled(isClosingGame || playing == nil)
+                .accessibilityIdentifier("resume-folded-game")
+                Button("End session") {
+                    if playing != nil { endGame() }
+                    else {
+                        preparingLaunch = nil
+                        lifecycle.clearGame()
+                    }
+                }
+                .disabled(isClosingGame)
+            } else {
+                Label("Unfold to play", systemImage: "rectangle.expand.vertical")
+            }
+        }
+        .padding(12)
+        .background(Brand.Colors.surface)
+        .foregroundStyle(Brand.Colors.ink)
+    }
+    #endif
 }
 
 #if os(macOS)
