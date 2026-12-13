@@ -37,6 +37,32 @@ enum TouchControlSizing {
         return UnfoldedBand(scale: scale, size: size, groups: groups, arrangesGroupsHorizontally: wide)
     }
 
+    /// Sizes touch controls to fit inside the lower deck of a half-folded iPhone Duo display.
+    static func halfFoldedBand(layout: ConsoleLayout, availableSize: CGSize) -> UnfoldedBand {
+        let groups = layout.unfoldedTouchClusters
+        let wide = availableSize.width >= 700 && availableSize.height < 210
+        let groupSizes = groups.map { group in
+            let sizes = group.map(unfoldedClusterSize)
+            let gaps = CGFloat(sizes.count - 1) * UnfoldedBand.gap
+            return wide
+                ? CGSize(width: sizes.reduce(gaps) { $0 + $1.width }, height: sizes.map(\.height).max() ?? 0)
+                : CGSize(width: sizes.map(\.width).max() ?? 0, height: sizes.reduce(gaps) { $0 + $1.height })
+        }
+        let width = groupSizes.reduce(CGFloat(groupSizes.count - 1) * UnfoldedBand.groupGap) { $0 + $1.width }
+        let height = groupSizes.map(\.height).max() ?? 0
+        let maximumHeight = min(260, availableSize.height)
+        let widthBudget = max(0, availableSize.width - 2 * UnfoldedBand.horizontalInset)
+        let heightBudget = max(0, maximumHeight - 2 * UnfoldedBand.verticalInset)
+        let scale = width > 0 && height > 0
+            ? min(1.25, widthBudget / width, heightBudget / height)
+            : 0
+        let size = scale > 0
+            ? CGSize(width: width * scale + 2 * UnfoldedBand.horizontalInset,
+                     height: height * scale + 2 * UnfoldedBand.verticalInset)
+            : .zero
+        return UnfoldedBand(scale: scale, size: size, groups: groups, arrangesGroupsHorizontally: wide)
+    }
+
     static func unfoldedControlSize(in cluster: UnfoldedTouchCluster) -> CGSize {
         switch cluster {
         case .dpad: CGSize(width: 96, height: 96)

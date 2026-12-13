@@ -4,13 +4,24 @@ import SwiftUI
 enum GameGridLayout {
     static func columns(compact: Bool, regularSpacing: CGFloat = 16) -> [GridItem] {
         if compact {
-            return [GridItem(.adaptive(minimum: 96, maximum: 130), spacing: 10)]
+            return [GridItem(.adaptive(minimum: 96, maximum: 130), spacing: 10, alignment: .top)]
         }
-        return [GridItem(.adaptive(minimum: 170), spacing: regularSpacing)]
+        return [GridItem(.adaptive(minimum: 170), spacing: regularSpacing, alignment: .top)]
+    }
+
+    static func columns(layout: DuoHomeLayout, compact: Bool, regularSpacing: CGFloat = 16) -> [GridItem] {
+        if let fixed = layout.fixedColumnCount {
+            return Array(repeating: GridItem(.flexible(), spacing: layout.gridSpacing, alignment: .top), count: fixed)
+        }
+        return columns(compact: compact, regularSpacing: regularSpacing)
     }
 
     static func rowSpacing(compact: Bool, regularSpacing: CGFloat = 20) -> CGFloat {
         compact ? 14 : regularSpacing
+    }
+
+    static func rowSpacing(layout: DuoHomeLayout, compact: Bool, regularSpacing: CGFloat = 20) -> CGFloat {
+        layout.fixedColumnCount != nil ? layout.rowSpacing : rowSpacing(compact: compact, regularSpacing: regularSpacing)
     }
 }
 
@@ -21,39 +32,39 @@ struct SystemSelectorBar: View {
     let systems: [SystemID]
     @Binding var selection: SystemID?
     let statusLine: String
+    var horizontalPadding: CGFloat = 20
 
     var body: some View {
         let short = sceneGeometry.capacity.isShort
-        VStack(alignment: .leading, spacing: short ? 6 : 14) {
+        VStack(alignment: .leading, spacing: short ? 6 : 12) {
             if !short, let system = theme.system {
                 HStack(spacing: 10) {
-                    ThemeLogo(theme: theme, height: 38)
+                    ThemeLogo(theme: theme, height: 34)
                         .accessibilityIdentifier("home-console-logo")
                     if system.isBeta() {
                         BetaBadge().accessibilityIdentifier("home-console-beta")
                     }
                 }
-                .padding(.horizontal, 20)
+                .padding(.horizontal, horizontalPadding)
             }
             Text(statusLine)
                 .font(Brand.eyebrow)
-                .tracking(1.2)
+                .tracking(0.8)
                 .foregroundStyle(Brand.Colors.ink3)
-                .padding(.horizontal, 20)
+                .padding(.horizontal, horizontalPadding)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     chip(SystemTheme.all)
                     ForEach(systems, id: \.self) { chip(SystemTheme.theme(for: $0)) }
                 }
-                .padding(.horizontal, 20)
+                .padding(.horizontal, horizontalPadding)
             }
             HStack(spacing: 0) {
                 ForEach(theme.stripe.indices, id: \.self) { theme.stripe[$0] }
             }
-            .frame(height: 4)
+            .frame(height: 3)
             .clipShape(Capsule())
-            .padding(.leading, 20)
-            .padding(.trailing, 20)
+            .padding(.horizontal, horizontalPadding)
         }
     }
 
@@ -103,6 +114,215 @@ struct SystemSelectorBar: View {
                 .foregroundStyle(Brand.Colors.ink)
                 .frame(minHeight: 22)
         }
+    }
+}
+
+/// Unfolded Duo top section: full-bleed featured game alongside a compact recent/quick-launch panel.
+struct HomeFeatureRow: View {
+    @Environment(ServerSession.self) private var server
+    @Environment(\.sceneGeometry) private var sceneGeometry
+    let featured: LibraryItem
+    let theme: SystemTheme
+    let primaryTitle: String
+    let primaryLaunchesGame: Bool
+    let primary: () -> Void
+    let details: () -> Void
+    let recentTitle: String
+    let recentItems: [LibraryItem]
+    let selectRecent: (LibraryItem) -> Void
+    let layout: DuoHomeLayout
+    @State private var screenshot: Image?
+
+    var body: some View {
+        let totalWidth = max(0, sceneGeometry.usableBounds.width - layout.contentPadding * 2)
+        let gap: CGFloat = 14
+        let hasSidePanel = !recentItems.isEmpty
+        let heroWidth = hasSidePanel && totalWidth > 0
+            ? max(280, (totalWidth - gap) * layout.heroWidthFraction)
+            : nil
+
+        HStack(alignment: .top, spacing: gap) {
+            immersiveHero
+                .frame(width: heroWidth, height: layout.heroHeight)
+                .frame(maxWidth: heroWidth == nil ? .infinity : nil)
+            if hasSidePanel {
+                recentPanel
+                    .frame(maxWidth: .infinity, minHeight: layout.heroHeight, maxHeight: layout.heroHeight,
+                           alignment: .topLeading)
+            }
+        }
+        .padding(.horizontal, layout.contentPadding)
+        .task(id: "\(featured.id)|\(ArtworkCache.taskID(featured.heroPath, server))") {
+            screenshot = nil
+            if let path = featured.heroPath {
+                await ArtworkCache.load(path, key: ArtworkCache.key(featured.id, path), server: server) {
+                    screenshot = $0
+                }
+            }
+            if screenshot == nil,
+               let url = SaveSlotStore(directory: AppPaths.stateDirectory(for: featured.id)).latestScreenshotURL(),
+               let data = try? Data(contentsOf: url),
+               let image = ArtworkCache.image(from: data) {
+                screenshot = image
+            }
+        }
+    }
+
+    private var immersiveHero: some View {
+        ZStack(alignment: .bottomLeading) {
+            Rectangle()
+                .fill(Color.black)
+                .overlay {
+                    if let screenshot {
+                        screenshot.resizable().scaledToFill()
+                    } else {
+                        WideArt(item: featured, preferCover: true)
+                    }
+                }
+                .clipped()
+                .allowsHitTesting(false)
+
+            LinearGradient(
+                colors: [Color.black.opacity(0.84), Color.black.opacity(0.42), Color.black.opacity(0.12)],
+                startPoint: .leading, endPoint: .trailing
+            )
+            .allowsHitTesting(false)
+
+            LinearGradient(
+                colors: [Color.black.opacity(0.70), .clear],
+                startPoint: .bottom, endPoint: .center
+            )
+            .allowsHitTesting(false)
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text(featured.lastPlayed != nil ? "CONTINUE PLAYING" : "FEATURED")
+                    .font(Brand.eyebrow)
+                    .tracking(0.9)
+                    .foregroundStyle(.white.opacity(0.78))
+                Spacer(minLength: 4)
+                Text(featured.title)
+                    .font(Brand.heroTitle(compact: layout.heroHeight < 210))
+                    .foregroundStyle(.white)
+                    .lineLimit(2)
+                Text(heroSubtitle)
+                    .font(.callout)
+                    .foregroundStyle(.white.opacity(0.82))
+                    .lineLimit(1)
+                HStack(spacing: 10) {
+                    Button(action: primary) {
+                        Label(primaryTitle, systemImage: "play.fill")
+                            .lineLimit(1)
+                    }
+                    .buttonStyle(BrandPrimaryButtonStyle())
+                    .fixedSize(horizontal: true, vertical: false)
+                    .accessibilityIdentifier("hero-primary")
+
+                    Button(action: details) {
+                        Label("Details", systemImage: "info.circle")
+                            .font(.system(.body, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .frame(minHeight: 44)
+                            .padding(.horizontal, 16)
+                            .background(.white.opacity(0.16),
+                                        in: RoundedRectangle(cornerRadius: Brand.Radii.button))
+                            .overlay {
+                                RoundedRectangle(cornerRadius: Brand.Radii.button)
+                                    .stroke(.white.opacity(0.28), lineWidth: 1)
+                            }
+                            .contentShape(RoundedRectangle(cornerRadius: Brand.Radii.button))
+                    }
+                    .buttonStyle(.plain)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .accessibilityIdentifier("hero-details")
+                }
+                .padding(.top, 6)
+            }
+            .padding(layout.heroHeight < 210 ? 16 : 20)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: Brand.Radii.card))
+        .overlay {
+            RoundedRectangle(cornerRadius: Brand.Radii.card)
+                .stroke(Brand.Colors.line, lineWidth: 1)
+        }
+        .contentShape(RoundedRectangle(cornerRadius: Brand.Radii.card))
+        .onTapGesture { details() }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("home-hero")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityHint("Opens game details")
+        .accessibilityAction { details() }
+    }
+
+    private var recentPanel: some View {
+        let compactRows = layout.heroHeight < 210
+        let maxItems = 3
+        let visible = Array(recentItems.prefix(maxItems))
+        return VStack(alignment: .leading, spacing: compactRows ? 6 : 10) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(recentTitle)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Brand.Colors.ink)
+                    .accessibilityIdentifier("shelf-continue")
+                Spacer()
+                Text("\(recentItems.count)")
+                    .font(Brand.eyebrow)
+                    .tracking(0.8)
+                    .foregroundStyle(Brand.Colors.ink3)
+            }
+            VStack(spacing: compactRows ? 4 : 8) {
+                ForEach(visible) { item in
+                    Button { selectRecent(item) } label: {
+                        HStack(spacing: 10) {
+                            CoverArt(item: item)
+                                .frame(width: compactRows ? 32 : 40, height: compactRows ? 36 : 46)
+                                .clipShape(RoundedRectangle(cornerRadius: 6))
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(item.title)
+                                    .font(compactRows ? .caption.weight(.semibold) : .subheadline.weight(.semibold))
+                                    .foregroundStyle(Brand.Colors.ink)
+                                    .lineLimit(1)
+                                Text(recentSubtitle(for: item))
+                                    .font(.caption2)
+                                    .foregroundStyle(Brand.Colors.ink2)
+                                    .lineLimit(1)
+                            }
+                            Spacer(minLength: 4)
+                            Image(systemName: "chevron.right")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(Brand.Colors.ink3)
+                        }
+                        .padding(.vertical, compactRows ? 2 : 3)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("game-card")
+                    .accessibilityLabel(item.title)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(compactRows ? 12 : 16)
+        .background(Brand.Colors.surface, in: RoundedRectangle(cornerRadius: Brand.Radii.card))
+        .overlay {
+            RoundedRectangle(cornerRadius: Brand.Radii.card)
+                .stroke(Brand.Colors.line, lineWidth: 1)
+        }
+    }
+
+    private var heroSubtitle: String {
+        var parts = [featured.console]
+        if let year = featured.year { parts.append(String(year)) }
+        if let lastPlayed = featured.lastPlayed {
+            parts.append("Played \(lastPlayed.formatted(.relative(presentation: .named)))")
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    private func recentSubtitle(for item: LibraryItem) -> String {
+        if let lastPlayed = item.lastPlayed {
+            return "\(item.console) · \(lastPlayed.formatted(.relative(presentation: .named)))"
+        }
+        return item.console
     }
 }
 
@@ -220,9 +440,9 @@ struct HomeHero: View {
     }
 
     private var titleBlock: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 8) {
             Text(item.title)
-                .font(.system(size: compact ? 25 : 30, weight: .bold))
+                .font(Brand.heroTitle(compact: compact))
                 .foregroundStyle(Brand.Colors.ink)
                 .lineLimit(2)
             Text(subtitle)
@@ -328,9 +548,9 @@ struct CurrentlyPlayingRow: View {
     private func shelfHeader(title: String, count: Int, id: String) -> some View {
         VStack(spacing: 10) {
             HStack {
-                Text(title).font(.title3.weight(.semibold)).foregroundStyle(Brand.Colors.ink).accessibilityIdentifier(id)
+                Text(title).font(Brand.sectionTitle).foregroundStyle(Brand.Colors.ink).accessibilityIdentifier(id)
                 Spacer()
-                Text("\(count)").font(Brand.eyebrow).tracking(1.2).foregroundStyle(Brand.Colors.ink3)
+                Text("\(count)").font(Brand.eyebrow).tracking(0.8).foregroundStyle(Brand.Colors.ink3)
             }
             Rectangle().fill(Brand.Colors.line).frame(height: 1)
         }
@@ -344,10 +564,10 @@ struct CurrentlyPlayingRow: View {
             WideArt(item: item)
                 .aspectRatio(16 / 9, contentMode: .fit)
                 .clipShape(RoundedRectangle(cornerRadius: 12))
-            Text(item.title).font(.subheadline.bold()).foregroundStyle(Brand.Colors.ink).lineLimit(1)
+            Text(item.title).font(Brand.cardTitle(compact: false)).foregroundStyle(Brand.Colors.ink).lineLimit(1)
             if let lastPlayed = item.lastPlayed {
-                Text("\(item.console) · \(lastPlayed.formatted(.relative(presentation: .named)) )".uppercased())
-                    .font(Brand.eyebrow).tracking(1.2).foregroundStyle(Brand.Colors.ink3).lineLimit(1)
+                Text("\(item.console) · \(lastPlayed.formatted(.relative(presentation: .named)))")
+                    .font(Brand.cardSubtitle(compact: false)).foregroundStyle(Brand.Colors.ink2).lineLimit(1)
             }
         }
     }
@@ -361,26 +581,31 @@ struct GameGridSection: View {
     let identifier: String
     let games: [LibraryItem]
     let select: (LibraryItem) -> Void
+    var layout: DuoHomeLayout?
 
     var body: some View {
+        let padding = layout?.contentPadding ?? 20
+        let columns = layout.map { GameGridLayout.columns(layout: $0, compact: compact) }
+            ?? GameGridLayout.columns(compact: compact)
+        let spacing = layout.map { GameGridLayout.rowSpacing(layout: $0, compact: compact) }
+            ?? GameGridLayout.rowSpacing(compact: compact)
         VStack(alignment: .leading, spacing: 12) {
             VStack(spacing: 10) {
                 HStack {
                     Text(title)
-                        .font(.title3.weight(.semibold))
+                        .font(Brand.sectionTitle)
                         .foregroundStyle(Brand.Colors.ink)
                         .accessibilityIdentifier(identifier)
                     Spacer()
                     Text("\(games.count)")
                         .font(Brand.eyebrow)
-                        .tracking(1.2)
+                        .tracking(0.8)
                         .foregroundStyle(Brand.Colors.ink3)
                 }
                 Rectangle().fill(Brand.Colors.line).frame(height: 1)
             }
-            .padding(.horizontal, 20)
-            LazyVGrid(columns: GameGridLayout.columns(compact: compact),
-                      spacing: GameGridLayout.rowSpacing(compact: compact)) {
+            .padding(.horizontal, padding)
+            LazyVGrid(columns: columns, spacing: spacing) {
                 ForEach(games) { item in
                     Button { select(item) } label: { GameCard(item: item, state: downloads.states[item.id]) }
                         .buttonStyle(.plain)
@@ -389,8 +614,7 @@ struct GameGridSection: View {
                         .id(item.id)
                 }
             }
-            .padding(.leading, 20)
-            .padding(.trailing, 20)
+            .padding(.horizontal, padding)
         }
     }
 

@@ -20,60 +20,32 @@ struct GameDetailView: View {
     @State private var isShowingCheats = false
 
     var body: some View {
+        let layout = detailLayout
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                header
-                VStack(alignment: .leading, spacing: short ? 12 : 18) {
-                    if !short { tags }
-                    if let system = item.system, system.isBeta() {
-                        HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            BetaBadge()
-                            Text("\(system.displayName) on iPhone and iPad is in beta. Games may run slowly or not start.")
-                                .font(.callout).foregroundStyle(.secondary)
-                        }
-                        .accessibilityElement(children: .combine)
-                        .accessibilityIdentifier("system-beta")
+                if layout.usesSideBySideDetail {
+                    sideBySideTop(layout: layout)
+                        .padding(contentPadding)
+                    Rectangle()
+                        .fill(Brand.Colors.line)
+                        .frame(height: 1)
+                        .padding(.horizontal, contentPadding)
+                    VStack(alignment: .leading, spacing: 18) {
+                        tags
+                        detailBodySections
                     }
-                    if let system = item.system, bios.isMissing(system) {
-                        Label {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(system.missingBIOSMessage).font(.headline)
-                                Text("Add the BIOS file to \(server.serverName) and it will sync to this device automatically.")
-                                    .font(.callout).foregroundStyle(.secondary)
-                            }
-                        } icon: {
-                            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
-                        }
-                        .accessibilityElement(children: .combine)
-                        .accessibilityIdentifier("needs-bios")
+                    .padding(contentPadding)
+                } else {
+                    header
+                    VStack(alignment: .leading, spacing: short ? 12 : 18) {
+                        if !short { tags }
+                        notices
+                        actions
+                        if short { tags }
+                        detailBodySections
                     }
-                    actions
-                    if short { tags }
-                    if let detail = gameDetail, detail.discCount > 1 {
-                        Label("\(detail.discCount) discs · \(Self.size(detail.totalFileSize)) total", systemImage: "opticaldisc")
-                            .foregroundStyle(.secondary)
-                            .accessibilityIdentifier("disc-count")
-                    }
-                    if let summary = gameDetail?.summary, !summary.isEmpty {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text(summary).foregroundStyle(.secondary).accessibilityIdentifier("detail-intro")
-                            if let source = gameDetail?.summarySource, let url = source.url.flatMap(URL.init(string:)) {
-                                Link("From \(source.name)", destination: url).font(.caption)
-                            }
-                        }
-                    }
-                    reviews
-                    screenshots
-                    if let files = gameDetail?.files, files.count > 1 {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("Files").font(.headline)
-                            ForEach(files) { file in
-                                Text("\(file.filename) · \(Self.size(file.size))").font(.callout).foregroundStyle(.secondary)
-                            }
-                        }
-                    }
+                    .padding(contentPadding)
                 }
-                .padding(contentPadding)
             }
         }
         .background(Brand.Colors.paper.ignoresSafeArea())
@@ -96,7 +68,115 @@ struct GameDetailView: View {
     }
 
     private var short: Bool { sceneGeometry.capacity.isShort }
-    private var contentPadding: CGFloat { short || sceneGeometry.capacity.isNarrow ? 16 : 24 }
+    private var contentPadding: CGFloat { detailLayout.contentPadding }
+
+    private var currentPosture: ScenePosture {
+        #if os(iOS)
+        postureSource.posture
+        #else
+        .unknown
+        #endif
+    }
+
+    private var detailLayout: DuoHomeLayout {
+        DuoHomeLayout.resolve(posture: currentPosture, geometry: sceneGeometry)
+    }
+
+    @ViewBuilder private var notices: some View {
+        if let system = item.system, system.isBeta() {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                BetaBadge()
+                Text("\(system.displayName) on iPhone and iPad is in beta. Games may run slowly or not start.")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("system-beta")
+        }
+        if let system = item.system, bios.isMissing(system) {
+            Label {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(system.missingBIOSMessage).font(.headline)
+                    Text("Add the BIOS file to \(server.serverName) and it will sync to this device automatically.")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
+            } icon: {
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("needs-bios")
+        }
+    }
+
+    @ViewBuilder private var detailBodySections: some View {
+        if let detail = gameDetail, detail.discCount > 1 {
+            Label("\(detail.discCount) discs · \(Self.size(detail.totalFileSize)) total", systemImage: "opticaldisc")
+                .foregroundStyle(.secondary)
+                .accessibilityIdentifier("disc-count")
+        }
+        if let summary = gameDetail?.summary, !summary.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(summary).foregroundStyle(.secondary).accessibilityIdentifier("detail-intro")
+                if let source = gameDetail?.summarySource, let url = source.url.flatMap(URL.init(string:)) {
+                    Link("From \(source.name)", destination: url).font(.caption)
+                }
+            }
+        }
+        reviews
+        screenshots
+        if let files = gameDetail?.files, files.count > 1 {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Files").font(.headline)
+                ForEach(files) { file in
+                    Text("\(file.filename) · \(Self.size(file.size))").font(.callout).foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    private func sideBySideTop(layout: DuoHomeLayout) -> some View {
+        let totalWidth = max(0, sceneGeometry.usableBounds.width - contentPadding * 2)
+        let gap: CGFloat = 24
+        let artWidth = totalWidth > 0 ? max(240, (totalWidth - gap) * layout.detailArtWidthFraction) : 340
+        return HStack(alignment: .top, spacing: gap) {
+            WideArt(item: item)
+                .aspectRatio(4 / 3, contentMode: .fill)
+                .frame(width: artWidth)
+                .clipShape(RoundedRectangle(cornerRadius: Brand.Radii.card))
+                .overlay {
+                    RoundedRectangle(cornerRadius: Brand.Radii.card)
+                        .stroke(Brand.Colors.line, lineWidth: 1)
+                }
+                .overlay(alignment: .topLeading) {
+                    if let logo = item.logoPath ?? gameDetail?.logoPath {
+                        RemoteArtwork(gameID: item.id, path: logo, contentMode: .fit) { EmptyView() }
+                            .frame(maxWidth: 220, maxHeight: 70, alignment: .leading)
+                            .padding(16)
+                            .accessibilityHidden(true)
+                    }
+                }
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("detail-hero")
+
+            VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(item.title)
+                        .font(Brand.displayTitle)
+                        .foregroundStyle(Brand.Colors.ink)
+                        .lineLimit(3)
+                        .accessibilityIdentifier("detail-title")
+                    Text(metadata)
+                        .font(Brand.eyebrow)
+                        .tracking(0.8)
+                        .foregroundStyle(Brand.Colors.ink2)
+                    AvailabilityBadge(item: item, state: downloads.states[item.id])
+                        .padding(.top, 2)
+                }
+                notices
+                actions
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
 
     private var header: some View {
         Group {
@@ -138,10 +218,10 @@ struct GameDetailView: View {
         HStack(alignment: short ? .center : .bottom, spacing: short ? 12 : 18) {
             CoverArt(item: item).frame(width: short ? 76 : 110).shadow(radius: 10)
             VStack(alignment: .leading, spacing: 6) {
-                Text(item.title).font(short ? .title2.bold() : Brand.serifTitle)
+                Text(item.title).font(short ? .title2.bold() : Brand.displayTitle)
                     .foregroundStyle(Brand.Colors.ink).lineLimit(3)
                     .accessibilityIdentifier("detail-title")
-                Text(metadata).font(Brand.eyebrow).tracking(1.2).foregroundStyle(Brand.Colors.ink2)
+                Text(metadata).font(Brand.eyebrow).tracking(0.8).foregroundStyle(Brand.Colors.ink2)
                 AvailabilityBadge(item: item, state: downloads.states[item.id])
             }
         }
@@ -154,7 +234,7 @@ struct GameDetailView: View {
                 HStack(alignment: .firstTextBaseline) {
                     Text(fact.label.uppercased())
                         .font(Brand.eyebrow)
-                        .tracking(1.2)
+                        .tracking(0.8)
                         .foregroundStyle(Brand.Colors.ink3)
                     Spacer(minLength: 20)
                     Text(fact.value)
@@ -300,7 +380,7 @@ struct GameDetailView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 10))
                 .accessibilityIdentifier("continue-remote-screenshot")
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("NEWER PROGRESS").font(Brand.eyebrow).tracking(1.2).foregroundStyle(Brand.Colors.red)
+                    Text("NEWER PROGRESS").font(Brand.eyebrow).tracking(0.8).foregroundStyle(Brand.Colors.red)
                     Label(device, systemImage: SaveDevice.symbol(for: device))
                         .font(.headline)
                         .foregroundStyle(Brand.Colors.ink)

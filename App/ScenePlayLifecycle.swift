@@ -1,17 +1,23 @@
 import Foundation
 
-enum ScenePosture: String {
-    case outer, unfoldedVertical, unfoldedHorizontal, unknown
+enum ScenePosture: String, Equatable {
+    case outer, unfoldedVertical, unfoldedHorizontal, halfFolded, unknown
 
     var allowsGameLaunch: Bool { self != .outer }
-    var isUnfolded: Bool { self == .unfoldedVertical || self == .unfoldedHorizontal }
+    var isUnfolded: Bool {
+        self == .unfoldedVertical || self == .unfoldedHorizontal || self == .halfFolded
+    }
+    var isHalfFolded: Bool { self == .halfFolded }
+    /// True only for recognized iPhone Duo postures; ordinary iPhones and iPads stay `.unknown`.
+    var isDuoDevice: Bool { self != .unknown }
 
     #if DEBUG
     static func injected(from value: String?) -> Self {
-        switch value {
+        switch value?.lowercased() {
         case "outer": .outer
         case "vertical": .unfoldedVertical
         case "horizontal": .unfoldedHorizontal
+        case "half", "halffolded", "half-folded", "half_folded": .halfFolded
         default: .unknown
         }
     }

@@ -29,6 +29,7 @@ struct ControlsView: View {
     @Environment(ScenePostureSource.self) private var postureSource
     @AppStorage(PlayerChrome.hideTouchControlsKey) private var hideTouchControls = true
     @State private var copiedDisplayDiagnostics = false
+    @AppStorage(HalfFoldedLayout.settingKey) private var halfFoldedMode = false
     #endif
     @Environment(\.dismiss) private var dismiss
 
@@ -59,9 +60,19 @@ struct ControlsView: View {
             #endif
             playerAssignments
             #if os(iOS)
-            if postureSource.posture.isUnfolded {
+            if postureSource.posture.isDuoDevice {
                 Section {
-                    Text("controls.touch.unfolded_policy".localized)
+                    Toggle("controls.duo.half_folded".localized, isOn: $halfFoldedMode)
+                        .accessibilityIdentifier("controls-half-folded-mode")
+                    if postureSource.posture.isUnfolded {
+                        Text("controls.touch.unfolded_policy".localized)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                } header: {
+                    Text("controls.duo.title".localized)
+                } footer: {
+                    Text("controls.duo.half_folded_help".localized)
                 }
             } else {
                 Section {

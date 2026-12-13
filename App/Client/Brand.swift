@@ -21,8 +21,22 @@ enum Brand {
         static let row: CGFloat = 10
     }
 
-    static let eyebrow = Font.caption.monospaced().weight(.semibold)
-    static let serifTitle = Font.system(.largeTitle, design: .serif).weight(.bold)
+    static let eyebrow = Font.system(.caption2, design: .default).weight(.semibold)
+    static let displayTitle = Font.system(.largeTitle, design: .default).weight(.bold)
+    static let sectionTitle = Font.system(.title3, design: .default).weight(.semibold)
+    static let badge = Font.system(size: 10, weight: .semibold, design: .default)
+
+    static func heroTitle(compact: Bool) -> Font {
+        .system(size: compact ? 24 : 28, weight: .bold, design: .default)
+    }
+
+    static func cardTitle(compact: Bool) -> Font {
+        compact ? .caption.weight(.semibold) : .subheadline.weight(.semibold)
+    }
+
+    static func cardSubtitle(compact: Bool) -> Font {
+        compact ? .caption2 : .caption
+    }
 
     static func wordmark(size: CGFloat) -> Font {
         .custom("Silkscreen-Bold", size: size, relativeTo: .title2)

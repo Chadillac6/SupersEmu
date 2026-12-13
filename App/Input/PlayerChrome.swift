@@ -6,16 +6,20 @@ struct PlayerChrome: Equatable {
     var showsTouchControls: Bool
     var isFullScreen: Bool
     var needsPlayerOneAssignment = false
+    var isHalfFolded = false
 
     /// UserDefaults/AppStorage key for the setting; default true.
     static let hideTouchControlsKey = "hideTouchControlsWithController"
 
     static func resolve(controllerActive: Bool, hideWhenControllerConnected: Bool, hasTouchControls: Bool,
-                        posture: ScenePosture = .unknown, hasConnectedController: Bool = false) -> PlayerChrome {
+                        posture: ScenePosture = .unknown, hasConnectedController: Bool = false,
+                        halfFoldedEnabled: Bool = false) -> PlayerChrome {
         guard hasTouchControls else { return PlayerChrome(showsTouchControls: false, isFullScreen: false) }
+        let isHalfFolded = HalfFoldedLayout.isActive(posture: posture, enabled: halfFoldedEnabled)
         let hidesTouch = posture.isUnfolded ? hasConnectedController : controllerActive && hideWhenControllerConnected
         return PlayerChrome(showsTouchControls: !hidesTouch, isFullScreen: hidesTouch,
-                            needsPlayerOneAssignment: posture.isUnfolded && hasConnectedController && !controllerActive)
+                            needsPlayerOneAssignment: posture.isUnfolded && hasConnectedController && !controllerActive,
+                            isHalfFolded: isHalfFolded)
     }
 }
 

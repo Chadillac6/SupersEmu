@@ -139,7 +139,7 @@ struct OnboardingView: View {
         return VStack(spacing: short ? 6 : 10) {
             BrandMark(size: markSize)
             Text("Connect to your SupersEmu Server")
-                .font(short ? .title2.bold() : Brand.serifTitle)
+                .font(short ? .title2.bold() : Brand.displayTitle)
                 .foregroundStyle(Brand.Colors.ink)
                 .multilineTextAlignment(.center)
             Text(instructions).foregroundStyle(.secondary).multilineTextAlignment(.center)

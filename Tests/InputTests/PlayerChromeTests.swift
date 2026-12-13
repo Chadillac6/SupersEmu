@@ -29,6 +29,40 @@ final class PlayerChromeTests: XCTestCase {
         }
     }
 
+    func testHalfFoldedModeHidesTouchControlsWithAnyPhysicalController() {
+        for (posture, enabled) in [(ScenePosture.halfFolded, false), (.unfoldedVertical, true), (.unfoldedHorizontal, true)] {
+            let touchOnly = PlayerChrome.resolve(
+                controllerActive: false, hideWhenControllerConnected: false,
+                hasTouchControls: true, posture: posture, hasConnectedController: false,
+                halfFoldedEnabled: enabled)
+            XCTAssertTrue(touchOnly.isHalfFolded)
+            XCTAssertTrue(touchOnly.showsTouchControls)
+            XCTAssertFalse(touchOnly.isFullScreen)
+
+            for assignedToPlayerOne in [false, true] {
+                let withController = PlayerChrome.resolve(
+                    controllerActive: assignedToPlayerOne, hideWhenControllerConnected: false,
+                    hasTouchControls: true, posture: posture, hasConnectedController: true,
+                    halfFoldedEnabled: enabled)
+                XCTAssertTrue(withController.isHalfFolded)
+                XCTAssertFalse(withController.showsTouchControls)
+                XCTAssertTrue(withController.isFullScreen)
+                XCTAssertEqual(withController.needsPlayerOneAssignment, !assignedToPlayerOne)
+            }
+        }
+    }
+
+    func testHalfFoldedSettingNeverActivatesOnUnknownOrOuterPostures() {
+        for posture in [ScenePosture.unknown, .outer] {
+            let chrome = PlayerChrome.resolve(
+                controllerActive: false, hideWhenControllerConnected: true,
+                hasTouchControls: true, posture: posture, hasConnectedController: false,
+                halfFoldedEnabled: true)
+            XCTAssertFalse(chrome.isHalfFolded)
+            XCTAssertTrue(chrome.showsTouchControls)
+        }
+    }
+
     func testResolveControllerAndSettingGoesFullScreen() {
         let chrome = PlayerChrome.resolve(controllerActive: true, hideWhenControllerConnected: true, hasTouchControls: true)
         XCTAssertEqual(chrome, PlayerChrome(showsTouchControls: false, isFullScreen: true))
