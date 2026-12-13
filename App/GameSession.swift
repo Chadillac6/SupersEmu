@@ -776,8 +776,6 @@ final class GameSession {
             slotNavigator.confirmation = nil
             isChoosingCheat = false
             isChoosingDisc = false
-            disconnectedController = nil
-            reconnectedControllerID = nil
         }
         if transition.checkpoint {
             lifecycleCheckpoint.request()
@@ -1352,7 +1350,7 @@ final class GameSession {
     }
 
     private func controllerDisconnected(_ name: String) {
-        guard allowsPlay, !isStopping, hasStarted, disconnectedController == nil else { return }
+        guard !isStopping, hasStarted, disconnectedController == nil else { return }
         pause()
         clearHostInput()
         disconnectedController = name
@@ -1361,7 +1359,7 @@ final class GameSession {
 
     /// Continues after a disconnect, with the reconnected pad, another pad, touch or the keyboard.
     func dismissDisconnect() {
-        guard disconnectedController != nil else { return }
+        guard allowsPlay, disconnectedController != nil else { return }
         disconnectedController = nil
         reconnectedControllerID = nil
         if !isMenuOpen, !isShowingSaveSlots {
