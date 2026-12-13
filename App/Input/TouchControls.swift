@@ -15,14 +15,13 @@ private final class TouchPadModel {
 struct TouchControls: View {
     let input: GameInput
     let availableWidth: CGFloat
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @Environment(\.sceneGeometry) private var sceneGeometry
     @State private var model = TouchPadModel()
     @State private var frames: [String: CGRect] = [:]
 
     private static let coordinateSpace = "touch-controls"
     private var isCompactPortrait: Bool {
-        horizontalSizeClass == .compact && verticalSizeClass != .compact
+        sceneGeometry.usesPortraitTouchControls
     }
     private var requiredPortraitWidth: CGFloat {
         TouchControlSizing.requiredPortraitWidth(system: input.layout.system)

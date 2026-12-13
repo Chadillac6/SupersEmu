@@ -4,10 +4,27 @@ import SwiftUI
 
 /// "A newer save from <device> is available": the player picks which copy to continue. Both copies are kept.
 struct SaveConflictPrompt: View {
+    @Environment(\.sceneGeometry) private var sceneGeometry
+    #if os(iOS)
+    @Environment(ScenePostureSource.self) private var postureSource
+    #endif
     let conflict: SaveConflict
     let choose: (SaveConflictChoice) -> Void
 
     var body: some View {
+        Group {
+            if sceneGeometry.capacity.isShort {
+                ScrollView { card }
+                    .scrollBounceBehavior(.basedOnSize)
+                    .frame(maxWidth: 420)
+                    .safeAreaPadding(8)
+            } else {
+                card.padding(24)
+            }
+        }
+    }
+
+    private var card: some View {
         VStack(spacing: 12) {
             Text(conflict.message)
                 .font(.title3.bold())
@@ -17,15 +34,27 @@ struct SaveConflictPrompt: View {
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 12) { buttons(fill: false) }
-                VStack(spacing: 8) { buttons(fill: true) }
+            if mustUnfold {
+                Label("Unfold to play", systemImage: "rectangle.expand.vertical")
+                    .font(.callout.weight(.semibold))
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) { buttons(fill: false) }
+                    VStack(spacing: 8) { buttons(fill: true) }
+                }
             }
         }
-        .padding(24)
+        .padding(sceneGeometry.capacity.isShort ? 12 : 24)
         .frame(maxWidth: 420)
         .brandPanel()
-        .padding(24)
+    }
+
+    private var mustUnfold: Bool {
+        #if os(iOS)
+        !postureSource.posture.allowsGameLaunch
+        #else
+        false
+        #endif
     }
 
     /// Side by side only when both labels fit unwrapped; stacked, full-width buttons may wrap at large text sizes.
@@ -82,12 +111,13 @@ enum SaveDevice {
 
 /// "Newer save from <device>" while playing: Load swaps it in, X keeps playing this device's game.
 struct NewerSaveBanner: View {
+    @Environment(\.sceneGeometry) private var sceneGeometry
     let revision: SaveRevision
     let load: () -> Void
     let dismiss: () -> Void
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: sceneGeometry.capacity.isShort ? 8 : 12) {
             Image(systemName: SaveDevice.symbol(for: revision.deviceName))
                 .font(.title2)
                 .frame(width: 32)
@@ -111,7 +141,7 @@ struct NewerSaveBanner: View {
             .accessibilityLabel("Keep playing")
             .accessibilityIdentifier("newer-save-dismiss")
         }
-        .padding(14)
+        .padding(sceneGeometry.capacity.isShort ? 8 : 14)
         .frame(maxWidth: 460)
         .brandPanel()
         .accessibilityElement(children: .contain)

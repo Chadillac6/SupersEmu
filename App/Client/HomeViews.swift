@@ -16,14 +16,16 @@ enum GameGridLayout {
 
 /// Logo wordmark, the console chips and the theme's brand stripe.
 struct SystemSelectorBar: View {
+    @Environment(\.sceneGeometry) private var sceneGeometry
     let theme: SystemTheme
     let systems: [SystemID]
     @Binding var selection: SystemID?
     let statusLine: String
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            if let system = theme.system {
+        let short = sceneGeometry.capacity.isShort
+        VStack(alignment: .leading, spacing: short ? 6 : 14) {
+            if !short, let system = theme.system {
                 HStack(spacing: 10) {
                     ThemeLogo(theme: theme, height: 38)
                         .accessibilityIdentifier("home-console-logo")
@@ -107,47 +109,33 @@ struct SystemSelectorBar: View {
 /// The featured game: screenshot art and an overlapping cover above the title, status and primary actions.
 struct HomeHero: View {
     @Environment(ServerSession.self) private var server
+    @Environment(\.sceneGeometry) private var sceneGeometry
     #if os(iOS)
-    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(ScenePostureSource.self) private var postureSource
     #endif
     let item: LibraryItem
     let theme: SystemTheme
     let primaryTitle: String
+    let primaryLaunchesGame: Bool
     let primary: () -> Void
     let details: () -> Void
     @State private var screenshot: Image?
     @State private var cover: Image?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if let screenshot {
-                screenshot
-                    .resizable()
-                    .scaledToFill()
-                    // Scaled artwork can extend beyond its clipped frame and intercept selector-chip clicks.
-                    .allowsHitTesting(false)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: height)
-                    .clipped()
-            } else {
-                WideArt(item: item, preferCover: true)
-                    // Scaled artwork can extend beyond its clipped frame and intercept selector-chip clicks.
-                    .allowsHitTesting(false)
-                    .frame(height: height)
-                    .clipped()
-            }
-            if screenshot != nil {
+        let layout = sideBySide
+            ? AnyLayout(HStackLayout(spacing: 0))
+            : AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+        layout {
+            artwork
+                .frame(width: sideBySide ? min(sceneGeometry.usableBounds.width * 0.3, 280) : nil)
+            if screenshot != nil && !short {
                 VStack(alignment: .leading, spacing: 0) {
-                    if hasScreenshotBadge {
-                        titleBlock
-                            .padding(.leading, badgeLeading + badgeWidth + 14)
-                            .padding(.trailing, bodyPadding)
-                            .frame(maxWidth: .infinity, minHeight: titleBlockHeight, alignment: .topLeading)
-                    } else {
-                        titleBlock
-                            .padding(.horizontal, bodyPadding)
-                            .frame(maxWidth: .infinity, alignment: .topLeading)
-                    }
+                    titleBlock
+                        .padding(.leading, hasScreenshotBadge ? badgeLeading + badgeWidth + 14 : bodyPadding)
+                        .padding(.trailing, bodyPadding)
+                        .frame(maxWidth: .infinity, minHeight: hasScreenshotBadge ? titleBlockHeight : nil,
+                               alignment: .topLeading)
                     actionRow
                         .padding(.horizontal, bodyPadding)
                         .padding(.top, 12)
@@ -158,7 +146,7 @@ struct HomeHero: View {
                     titleBlock
                     actionRow
                 }
-                .padding(compact ? 16 : 22)
+                .padding(bodyPadding)
             }
         }
         .background(Brand.Colors.surface)
@@ -168,7 +156,7 @@ struct HomeHero: View {
                 .stroke(Brand.Colors.line, lineWidth: 1)
         }
         .overlay(alignment: .topLeading) {
-            if screenshot != nil, let cover {
+            if !short, screenshot != nil, let cover {
                 cover
                     .resizable()
                     .scaledToFill()
@@ -216,6 +204,21 @@ struct HomeHero: View {
         }
     }
 
+    private var artwork: some View {
+        Rectangle()
+            .fill(.clear)
+            .frame(height: height)
+            .overlay {
+                if let screenshot {
+                    screenshot.resizable().scaledToFill()
+                } else {
+                    WideArt(item: item, preferCover: true)
+                }
+            }
+            .clipped()
+            .allowsHitTesting(false)
+    }
+
     private var titleBlock: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(item.title)
@@ -229,24 +232,45 @@ struct HomeHero: View {
     }
 
     private var actionRow: some View {
-        HStack(spacing: 10) {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 10) { actionButtons(stacked: false) }
+            VStack(spacing: 8) { actionButtons(stacked: true) }
+        }
+    }
+
+    @ViewBuilder private func actionButtons(stacked: Bool) -> some View {
+        if showsUnfoldCue {
+            Label("Unfold to play", systemImage: "rectangle.expand.vertical")
+                .font(.callout.weight(.semibold))
+                .foregroundStyle(Brand.Colors.ink2)
+                .fixedSize(horizontal: !stacked, vertical: true)
+                .accessibilityIdentifier("hero-unfold-to-play")
+        } else {
             Button(action: primary) {
                 Label(primaryTitle, systemImage: "play.fill")
-                    .frame(minWidth: compact ? nil : 140, maxWidth: compact ? .infinity : nil, alignment: .leading)
+                    .frame(minWidth: compact || short || stacked ? nil : 140, maxWidth: .infinity, alignment: .leading)
             }
             .buttonStyle(BrandPrimaryButtonStyle())
             .controlSize(compact ? .regular : .large)
-            .fixedSize(horizontal: !compact, vertical: false)
+            .fixedSize(horizontal: !stacked && !compact && !short, vertical: false)
             .accessibilityIdentifier("hero-primary")
-            Button(action: details) {
-                Label("Details", systemImage: "info.circle")
-                    .frame(minWidth: compact ? nil : 140, maxWidth: compact ? .infinity : nil, alignment: .leading)
-            }
-            .buttonStyle(BrandSecondaryButtonStyle())
-            .controlSize(compact ? .regular : .large)
-            .fixedSize(horizontal: !compact, vertical: false)
-            .accessibilityIdentifier("hero-details")
         }
+        Button(action: details) {
+            Label("Details", systemImage: "info.circle")
+                .frame(minWidth: compact || short || stacked ? nil : 140, maxWidth: .infinity, alignment: .leading)
+        }
+        .buttonStyle(BrandSecondaryButtonStyle())
+        .controlSize(compact ? .regular : .large)
+        .fixedSize(horizontal: !stacked && !compact && !short, vertical: false)
+        .accessibilityIdentifier("hero-details")
+    }
+
+    private var showsUnfoldCue: Bool {
+        #if os(iOS)
+        primaryLaunchesGame && !postureSource.posture.allowsGameLaunch
+        #else
+        false
+        #endif
     }
 
     private var artworkTaskID: String {
@@ -262,20 +286,12 @@ struct HomeHero: View {
     private var hasScreenshotBadge: Bool { screenshot != nil && cover != nil }
 
     private var height: CGFloat {
-        #if os(iOS)
-        compact ? 240 : 300
-        #else
-        300
-        #endif
+        short ? 128 : compact ? 208 : 300
     }
 
-    private var compact: Bool {
-        #if os(iOS)
-        sizeClass == .compact
-        #else
-        false
-        #endif
-    }
+    private var compact: Bool { sceneGeometry.capacity.isNarrow }
+    private var short: Bool { sceneGeometry.capacity.isShort }
+    private var sideBySide: Bool { short && !compact }
 
     private var subtitle: String {
         var parts = [item.console]
@@ -287,9 +303,7 @@ struct HomeHero: View {
 
 /// Recently played games as wide cards with a last-played label.
 struct CurrentlyPlayingRow: View {
-    #if os(iOS)
-    @Environment(\.horizontalSizeClass) private var sizeClass
-    #endif
+    @Environment(\.sceneGeometry) private var sceneGeometry
     let items: [LibraryItem]
     let select: (LibraryItem) -> Void
 
@@ -323,13 +337,7 @@ struct CurrentlyPlayingRow: View {
         .padding(.horizontal, 20)
     }
 
-    private var compact: Bool {
-        #if os(iOS)
-        sizeClass == .compact
-        #else
-        false
-        #endif
-    }
+    private var compact: Bool { sceneGeometry.capacity.isNarrow || sceneGeometry.capacity.isShort }
 
     private func card(_ item: LibraryItem) -> some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -348,9 +356,7 @@ struct CurrentlyPlayingRow: View {
 /// A sorted cover grid.
 struct GameGridSection: View {
     @Environment(DownloadCenter.self) private var downloads
-    #if os(iOS)
-    @Environment(\.horizontalSizeClass) private var sizeClass
-    #endif
+    @Environment(\.sceneGeometry) private var sceneGeometry
     let title: String
     let identifier: String
     let games: [LibraryItem]
@@ -388,13 +394,7 @@ struct GameGridSection: View {
         }
     }
 
-    private var compact: Bool {
-        #if os(iOS)
-        sizeClass == .compact
-        #else
-        false
-        #endif
-    }
+    private var compact: Bool { sceneGeometry.capacity.isNarrow }
 }
 
 /// Wraps tags onto as many lines as needed.

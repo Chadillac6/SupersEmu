@@ -11,3 +11,5 @@
 "controls.mapping.shared_by_model" = "Controllers of the same model share button mappings.";
 "controls.disconnect.connected" = "Controller connected";
 "controls.disconnect.new_assignment" = "Controller assigned to Player %ld. Press A or Start to keep playing.";
+"library.search.prompt" = "Search games";
+"library.search.clear" = "Clear search";

@@ -7,8 +7,7 @@ struct PlayerView: View {
     let onExit: () -> Void
     @Environment(\.scenePhase) private var scenePhase
     #if os(iOS)
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @Environment(\.sceneGeometry) private var sceneGeometry
     @AppStorage(PlayerChrome.hideTouchControlsKey) private var hideTouchControls = true
     @State private var hub = ControllerHub.shared
     @State private var playerWidth: CGFloat = 0
@@ -68,7 +67,7 @@ struct PlayerView: View {
                 #endif
             }
             .overlay(alignment: .top) {
-                if topBarAutoHide.isRevealed {
+                if topBarAutoHide.isRevealed && session.pendingConflict == nil {
                     topBar
                         .onHover { isPointerOnTopBar = $0 }
                         .transition(.move(edge: .top).combined(with: .opacity))
@@ -99,7 +98,11 @@ struct PlayerView: View {
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
             if let conflict = session.pendingConflict {
-                SaveConflictPrompt(conflict: conflict) { session.resolveConflict($0) }
+                VStack(spacing: 0) {
+                    topBar
+                    SaveConflictPrompt(conflict: conflict) { session.resolveConflict($0) }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
             } else if session.isSyncing {
                 ProgressView("Checking for newer saves…")
                     .padding(24)
@@ -134,7 +137,7 @@ struct PlayerView: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
             playerWidth = width
             let requiredWidth = TouchControlSizing.requiredPortraitWidth(system: session.input.layout.system)
-            let isCompactPortrait = horizontalSizeClass == .compact && verticalSizeClass != .compact
+            let isCompactPortrait = sceneGeometry.usesPortraitTouchControls
             let scale = isCompactPortrait
                 ? TouchControlSizing.portraitScale(availableWidth: width, requiredWidth: requiredWidth)
                 : 1
@@ -235,7 +238,7 @@ struct PlayerView: View {
 
     private var topBar: some View {
         #if os(iOS)
-        let compact = horizontalSizeClass == .compact
+        let compact = sceneGeometry.usesCompactPlayerChrome
         #else
         let compact = false
         #endif

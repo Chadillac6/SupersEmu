@@ -6,6 +6,10 @@ struct GameDetailView: View {
     @Environment(DownloadCenter.self) private var downloads
     @Environment(BIOSCenter.self) private var bios
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.sceneGeometry) private var sceneGeometry
+    #if os(iOS)
+    @Environment(ScenePostureSource.self) private var postureSource
+    #endif
     let item: LibraryItem
     let onPlay: (Game) -> Void
     let onStartFresh: (Game) -> Void
@@ -19,8 +23,8 @@ struct GameDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 header
-                VStack(alignment: .leading, spacing: 18) {
-                    tags
+                VStack(alignment: .leading, spacing: short ? 12 : 18) {
+                    if !short { tags }
                     if let system = item.system, system.isBeta() {
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
                             BetaBadge()
@@ -44,6 +48,7 @@ struct GameDetailView: View {
                         .accessibilityIdentifier("needs-bios")
                     }
                     actions
+                    if short { tags }
                     if let detail = gameDetail, detail.discCount > 1 {
                         Label("\(detail.discCount) discs · \(Self.size(detail.totalFileSize)) total", systemImage: "opticaldisc")
                             .foregroundStyle(.secondary)
@@ -68,11 +73,13 @@ struct GameDetailView: View {
                         }
                     }
                 }
-                .padding(24)
+                .padding(contentPadding)
             }
         }
         .background(Brand.Colors.paper.ignoresSafeArea())
+        #if os(macOS)
         .frame(minWidth: 360, idealWidth: 680, minHeight: 360, idealHeight: 760)
+        #endif
         .toolbar {
             ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() }.accessibilityIdentifier("detail-done") }
         }
@@ -83,11 +90,37 @@ struct GameDetailView: View {
         }
         // Re-checks once a download finishes, since a cloud-only game has no local save to compare against.
         .task(id: playableGame?.id) { await loadRemoteProgress() }
+        .onChange(of: mustUnfold) { _, folded in
+            if folded { isConfirmingStartOver = false }
+        }
     }
 
+    private var short: Bool { sceneGeometry.capacity.isShort }
+    private var contentPadding: CGFloat { short || sceneGeometry.capacity.isNarrow ? 16 : 24 }
+
     private var header: some View {
+        Group {
+            if short {
+                headerSummary
+                    .padding(contentPadding)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                detailArtwork
+                    .overlay(alignment: .bottomLeading) {
+                        headerSummary
+                            .padding(.horizontal, contentPadding)
+                            .offset(y: 40)
+                    }
+                    .padding(.bottom, 40)
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("detail-hero")
+    }
+
+    private var detailArtwork: some View {
         WideArt(item: item)
-            .frame(height: 260)
+            .frame(height: sceneGeometry.capacity.isNarrow ? 220 : 260)
             .overlay {
                 LinearGradient(colors: [.clear, Brand.Colors.paper], startPoint: .center, endPoint: .bottom)
             }
@@ -99,22 +132,19 @@ struct GameDetailView: View {
                         .accessibilityHidden(true)
                 }
             }
-            .overlay(alignment: .bottomLeading) {
-                HStack(alignment: .bottom, spacing: 18) {
-                    CoverArt(item: item).frame(width: 110).shadow(radius: 10)
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(item.title).font(Brand.serifTitle).foregroundStyle(Brand.Colors.ink).lineLimit(3)
-                            .accessibilityIdentifier("detail-title")
-                        Text(metadata).font(Brand.eyebrow).tracking(1.2).foregroundStyle(Brand.Colors.ink2)
-                        AvailabilityBadge(item: item, state: downloads.states[item.id])
-                    }
-                }
-                .padding(.horizontal, 24)
-                .offset(y: 40)
+    }
+
+    private var headerSummary: some View {
+        HStack(alignment: short ? .center : .bottom, spacing: short ? 12 : 18) {
+            CoverArt(item: item).frame(width: short ? 76 : 110).shadow(radius: 10)
+            VStack(alignment: .leading, spacing: 6) {
+                Text(item.title).font(short ? .title2.bold() : Brand.serifTitle)
+                    .foregroundStyle(Brand.Colors.ink).lineLimit(3)
+                    .accessibilityIdentifier("detail-title")
+                Text(metadata).font(Brand.eyebrow).tracking(1.2).foregroundStyle(Brand.Colors.ink2)
+                AvailabilityBadge(item: item, state: downloads.states[item.id])
             }
-            .padding(.bottom, 40)
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("detail-hero")
+        }
     }
 
     private var tags: some View {
@@ -266,7 +296,7 @@ struct GameDetailView: View {
                         WideArt(item: item)
                     }
                 }
-                .frame(width: 128, height: 96)
+                .frame(width: short ? 88 : 128, height: short ? 66 : 96)
                 .clipShape(RoundedRectangle(cornerRadius: 10))
                 .accessibilityIdentifier("continue-remote-screenshot")
                 VStack(alignment: .leading, spacing: 4) {
@@ -285,7 +315,8 @@ struct GameDetailView: View {
                     onPlay(game)
                 } label: {
                     Label("Continue from \(device)", systemImage: "play.fill")
-                        .lineLimit(1)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(BrandPrimaryButtonStyle())
@@ -298,7 +329,8 @@ struct GameDetailView: View {
                         onKeepLocal(game, progress.revision)
                     } label: {
                         Label("Use This \(SaveDevice.thisDevice)'s Save", systemImage: SaveDevice.symbol(for: SaveDevice.thisDevice))
-                            .lineLimit(1)
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(BrandSecondaryButtonStyle())
@@ -331,14 +363,25 @@ struct GameDetailView: View {
             } else {
                 playButton(game)
             }
-            HStack(spacing: 10) { secondaryActions(game, fill: true) }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) { secondaryActions(game, fill: false) }
+                VStack(spacing: 8) { secondaryActions(game, fill: true) }
+            }
         }
         .frame(maxWidth: 560)
         .frame(maxWidth: .infinity)
     }
 
     private var playIsDisabled: Bool {
-        bios.isMissing(item.system) || bios.isSyncing && item.system?.requiresBIOS == true
+        mustUnfold || bios.isMissing(item.system) || bios.isSyncing && item.system?.requiresBIOS == true
+    }
+
+    private var mustUnfold: Bool {
+        #if os(iOS)
+        !postureSource.posture.allowsGameLaunch
+        #else
+        false
+        #endif
     }
 
     private func playButton(_ game: Game) -> some View {
@@ -353,6 +396,7 @@ struct GameDetailView: View {
         .buttonStyle(BrandPrimaryButtonStyle())
         .controlSize(.large)
         .disabled(playIsDisabled)
+        .opacity(mustUnfold ? 0.5 : 1)
         .accessibilityIdentifier("detail-play")
     }
 
@@ -362,12 +406,13 @@ struct GameDetailView: View {
                 isConfirmingStartOver = true
             } label: {
                 Label("Start over", systemImage: "arrow.counterclockwise")
-                    .lineLimit(1)
+                    .fixedSize(horizontal: !fill, vertical: true)
                     .frame(minWidth: fill ? nil : 140, maxWidth: fill ? .infinity : nil)
             }
             .buttonStyle(BrandSecondaryButtonStyle())
             .controlSize(.large)
             .disabled(playIsDisabled)
+            .opacity(mustUnfold ? 0.5 : 1)
             .accessibilityIdentifier("detail-start-over")
         }
 
@@ -376,7 +421,7 @@ struct GameDetailView: View {
                 isShowingCheats = true
             } label: {
                 Label(cheatsTitle, systemImage: "wand.and.stars")
-                    .lineLimit(1)
+                    .fixedSize(horizontal: !fill, vertical: true)
                     .frame(minWidth: fill ? nil : 110, maxWidth: fill ? .infinity : nil)
             }
             .buttonStyle(BrandSecondaryButtonStyle())
@@ -390,6 +435,12 @@ struct GameDetailView: View {
     @ViewBuilder private var actions: some View {
         VStack(alignment: .leading, spacing: 12) {
             if let game = playableGame {
+                if mustUnfold {
+                    Label("Unfold to play", systemImage: "rectangle.expand.vertical")
+                        .font(.callout.weight(.semibold))
+                        .foregroundStyle(Brand.Colors.ink2)
+                        .accessibilityIdentifier("detail-unfold-to-play")
+                }
                 stackedActions(game)
                 .sheet(isPresented: $isShowingCheats) {
                     if let system = item.system {
@@ -401,6 +452,7 @@ struct GameDetailView: View {
                 }
                 .confirmationDialog("Start over from the beginning?", isPresented: $isConfirmingStartOver, titleVisibility: .visible) {
                     Button("Start over", role: .destructive) {
+                        guard !playIsDisabled else { return }
                         dismiss()
                         onStartFresh(game)
                     }
@@ -414,11 +466,16 @@ struct GameDetailView: View {
                 case .downloading(let progress):
                     VStack(alignment: .leading, spacing: 6) {
                         ProgressView(value: progress.fraction).accessibilityIdentifier("download-progress")
-                        HStack {
-                            Text("Downloading \(Self.size(progress.receivedBytes)) of \(Self.size(progress.totalBytes))")
-                                .font(.callout.monospacedDigit()).foregroundStyle(.secondary)
-                            Spacer()
-                            Button("Cancel") { downloads.cancel(item.id) }.accessibilityIdentifier("download-cancel")
+                        ViewThatFits(in: .horizontal) {
+                            HStack {
+                                downloadStatus(progress).fixedSize(horizontal: true, vertical: false)
+                                Spacer()
+                                cancelDownloadButton
+                            }
+                            VStack(alignment: .leading) {
+                                downloadStatus(progress)
+                                cancelDownloadButton
+                            }
                         }
                     }
                 case .failed(let message):
@@ -448,6 +505,15 @@ struct GameDetailView: View {
                 }
             }
         }
+    }
+
+    private func downloadStatus(_ progress: DownloadProgress) -> some View {
+        Text("Downloading \(Self.size(progress.receivedBytes)) of \(Self.size(progress.totalBytes))")
+            .font(.callout.monospacedDigit()).foregroundStyle(.secondary)
+    }
+
+    private var cancelDownloadButton: some View {
+        Button("Cancel") { downloads.cancel(item.id) }.accessibilityIdentifier("download-cancel")
     }
 
     /// The server's detail, or the downloaded copy's when offline.

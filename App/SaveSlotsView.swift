@@ -3,6 +3,9 @@ import SwiftUI
 
 struct SaveSlotsView: View {
     @Bindable var session: GameSession
+    @Environment(\.sceneGeometry) private var sceneGeometry
+
+    private var short: Bool { sceneGeometry.capacity.isShort }
 
     var body: some View {
         GeometryReader { geometry in
@@ -23,7 +26,7 @@ struct SaveSlotsView: View {
                     }
                 }
                 .frame(maxWidth: 460)
-                .padding(22)
+                .padding(short ? 8 : 22)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -102,7 +105,7 @@ struct SaveSlotsView: View {
             .accessibilityElement(children: .contain)
         } else {
             VStack(alignment: .leading, spacing: 10) {
-                SaveSlotThumbnail(url: slot.screenshotURL, height: compact ? 150 : 180)
+                SaveSlotThumbnail(url: slot.screenshotURL, height: short ? 92 : compact ? 150 : 180)
                 HStack(spacing: 8) {
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 6) {
