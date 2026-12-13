@@ -14,6 +14,8 @@ enum DuoMode: String, CaseIterable, Identifiable {
 }
 
 struct DuoPostureDetector {
+    private static let knownDuoMachineIdentifiers: Set<String> = ["iPhone19,4"]
+
     private struct NormalizedScreenSize: Hashable {
         let shortSide: CGFloat
         let longSide: CGFloat
@@ -29,29 +31,37 @@ struct DuoPostureDetector {
         var isInner: Bool { shortSide >= 500 || aspect < 1.55 }
     }
 
+    private let machineIdentifier: String
     private var observedScreenMetrics: Set<NormalizedScreenSize> = []
     private(set) var detectedDuoHardware: Bool
 
-    init(detectedDuoHardware: Bool = false) {
-        self.detectedDuoHardware = detectedDuoHardware
+    init(detectedDuoHardware: Bool = false, machineIdentifier: String = "unknown") {
+        self.detectedDuoHardware = detectedDuoHardware || Self.knownDuoMachineIdentifiers.contains(machineIdentifier)
+        self.machineIdentifier = machineIdentifier
     }
 
     mutating func evaluate(mode: DuoMode, debugOverride: String? = nil, sceneSize: CGSize,
-                           screenSize: CGSize, isPhoneIdiom: Bool) -> ScenePosture {
+                           screenSize: CGSize, isPhoneIdiom: Bool, isPadIdiom: Bool = false,
+                           isApplicationScene: Bool = true) -> ScenePosture {
         #if DEBUG
         let injected = ScenePosture.injected(from: debugOverride)
         if injected != .unknown { return injected }
         #endif
         guard mode != .off else { return .unknown }
 
-        if mode == .auto, isPhoneIdiom, let screen = NormalizedScreenSize(screenSize) {
+        if mode == .auto, isApplicationScene, let screen = NormalizedScreenSize(screenSize) {
             // Use display metrics for detection; floating windows and split view only change the scene.
             observedScreenMetrics.insert(screen)
-            detectedDuoHardware = detectedDuoHardware || screen.isInner || observedScreenMetrics.contains { inner in
-                inner.aspect < 1.65 && observedScreenMetrics.contains { outer in
-                    outer.isOuter && inner.shortSide - outer.shortSide >= 80
+            let isIPhoneMachine = machineIdentifier.hasPrefix("iPhone")
+            let canIdentifyInnerScreen = isIPhoneMachine || (isPhoneIdiom && !machineIdentifier.hasPrefix("iPad"))
+            detectedDuoHardware = detectedDuoHardware
+                || (canIdentifyInnerScreen && screen.isInner)
+                || (isIPhoneMachine && isPadIdiom)
+                || observedScreenMetrics.contains { inner in
+                    (inner.isInner || inner.aspect < 1.65) && observedScreenMetrics.contains { outer in
+                        outer.isOuter && inner.shortSide - outer.shortSide >= 80
+                    }
                 }
-            }
         }
         guard mode == .enabled || detectedDuoHardware else { return .unknown }
 

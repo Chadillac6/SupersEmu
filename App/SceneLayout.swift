@@ -77,9 +77,12 @@ struct DuoHomeLayout: Equatable {
                 usesSplitHero: !compact, usesSideBySideDetail: !compact, fixedColumnCount: compact ? 3 : (wide ? 6 : 4),
                 gridSpacing: wide ? 14 : 16, rowSpacing: 18, heroHeight: wide ? 188 : 220,
                 heroWidthFraction: wide ? 0.65 : 0.60, detailArtWidthFraction: wide ? 0.58 : 0.54, contentPadding: 22)
+        case .unknown where width > 0 && !compact:
+            let unfoldedLayout: ScenePosture = width >= geometry.usableBounds.height ? .unfoldedHorizontal : .unfoldedVertical
+            return resolve(posture: unfoldedLayout, geometry: geometry)
         case .unknown:
             return DuoHomeLayout(
-                usesSplitHero: false, usesSideBySideDetail: width >= 700 && !short, fixedColumnCount: nil,
+                usesSplitHero: false, usesSideBySideDetail: false, fixedColumnCount: nil,
                 gridSpacing: compact ? 10 : 16, rowSpacing: compact ? 14 : 20,
                 heroHeight: short ? 128 : compact ? 208 : 260,
                 heroWidthFraction: 1, detailArtWidthFraction: 0.55, contentPadding: compact || short ? 16 : 24)
@@ -120,6 +123,9 @@ final class ScenePostureSource {
     static let duoModeKey = "iPhoneDuoMode"
     private static let detectedMachineKey = "iPhoneDuoDetectedMachine"
     private static let machineIdentifier: String = {
+        #if targetEnvironment(simulator)
+        if let model = ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] { return model }
+        #endif
         var size = 0
         guard sysctlbyname("hw.machine", nil, &size, nil, 0) == 0, size > 0 else { return "unknown" }
         var buffer = [CChar](repeating: 0, count: size)
@@ -150,7 +156,8 @@ final class ScenePostureSource {
         let initialMode = UserDefaults.standard.string(forKey: Self.duoModeKey).flatMap(DuoMode.init(rawValue:)) ?? .auto
         let detectedMachine = UserDefaults.standard.string(forKey: Self.detectedMachineKey)
         detector = DuoPostureDetector(detectedDuoHardware: Self.machineIdentifier != "unknown"
-                                       && detectedMachine == Self.machineIdentifier)
+                                       && detectedMachine == Self.machineIdentifier,
+                                      machineIdentifier: Self.machineIdentifier)
         mode = initialMode
         diagnostics = DisplayDiagnostics(posture: .unknown, mode: initialMode, machineIdentifier: Self.machineIdentifier,
                                          userInterfaceIdiom: "unspecified", screenBounds: .zero, sceneSize: .zero)
@@ -171,7 +178,8 @@ final class ScenePostureSource {
         let wasDetected = detector.detectedDuoHardware
         let posture = injectedURLPosture ?? detector.evaluate(
             mode: mode, debugOverride: debugOverride, sceneSize: size, screenSize: screen,
-            isPhoneIdiom: deviceIdiom == .phone && scene?.session.role == .windowApplication)
+            isPhoneIdiom: deviceIdiom == .phone, isPadIdiom: deviceIdiom == .pad || idiom == .pad,
+            isApplicationScene: scene?.session.role == .windowApplication)
         if !wasDetected, detector.detectedDuoHardware, Self.machineIdentifier != "unknown" {
             UserDefaults.standard.set(Self.machineIdentifier, forKey: Self.detectedMachineKey)
         }
