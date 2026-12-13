@@ -1014,6 +1014,8 @@ final class GameSession {
             } catch {
                 self.diagnosticsLog?.appendEvent("save-state load remote failed: \(error.localizedDescription)")
             }
+            // Keep the downloaded slot, but do not replace live progress that Save & Quit is about to checkpoint.
+            guard slot == nil || !self.isStopping else { return }
             guard self.hasStarted, let loop = self.emulationLoop,
                   (try? Data(contentsOf: file.url)).map(SaveSyncEngine.sha256) == revision.sha256 else {
                 if self.hasStarted { self.status = "Kept this device's save" }
