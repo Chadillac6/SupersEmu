@@ -48,7 +48,11 @@ struct DuoPostureDetector {
     }
 
     private var observedScreenMetrics: Set<NormalizedScreenSize> = []
-    private var detectedDuoHardware = false
+    private(set) var detectedDuoHardware: Bool
+
+    init(detectedDuoHardware: Bool = false) {
+        self.detectedDuoHardware = detectedDuoHardware
+    }
 
     mutating func evaluate(mode: DuoMode, debugOverride: String? = nil, sceneSize: CGSize,
                            screenSize: CGSize, isPhoneIdiom: Bool) -> ScenePosture {

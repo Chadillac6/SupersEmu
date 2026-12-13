@@ -15,6 +15,12 @@ final class DuoPostureTests: XCTestCase {
                                          isPhoneIdiom: true), .outer)
     }
 
+    func testAutoRecognizesFoldedScreenImmediatelyAfterRelaunchOnDetectedHardware() {
+        var detector = DuoPostureDetector(detectedDuoHardware: true)
+        XCTAssertEqual(detector.evaluate(mode: .auto, sceneSize: outer, screenSize: outer,
+                                         isPhoneIdiom: true), .outer)
+    }
+
     func testAutoInfersDuoFromDistinctOuterAndExpandedDisplayMetrics() {
         var detector = DuoPostureDetector()
         let narrow = CGSize(width: 370, height: 800)
