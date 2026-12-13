@@ -280,7 +280,7 @@ struct PlayerView: View {
                 }
                 .fixedSize()
                 .foregroundStyle(chrome.isHalfFolded ? Brand.Colors.redText : .white)
-                .disabled(session.isSyncing || session.pendingConflict != nil)
+                .disabled(session.isSyncing || session.pendingConflict != nil || postureSource.posture.isHalfFolded)
                 .accessibilityLabel("controls.duo.half_folded".localized)
                 .accessibilityValue(chrome.isHalfFolded ? "On" : "Off")
                 .accessibilityIdentifier("toggle-half-fold")
