@@ -1800,6 +1800,7 @@ targets:
     sources:
       - Tests/InputTests
       - App/SceneLayout.swift
+      - App/DuoPosture.swift
       - App/Diagnostics/AppLog.swift
       - App/Input/AutoStateCheckpoint.swift
       - App/Input/PadInput.swift
