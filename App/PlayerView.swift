@@ -149,8 +149,7 @@ struct PlayerView: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
             playerWidth = width
             guard !isUnfolded else { return }
-            let requiredWidth = TouchControlSizing.requiredPortraitWidth(
-                system: session.input.layout.system, buttonSize: touchButtonSize)
+            let requiredWidth = TouchControlSizing.requiredPortraitWidth(system: session.input.layout.system)
             let isCompactPortrait = sceneGeometry.usesPortraitTouchControls
             let scale = isCompactPortrait
                 ? TouchControlSizing.portraitScale(availableWidth: width, requiredWidth: requiredWidth)

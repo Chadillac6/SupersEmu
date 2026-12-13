@@ -111,11 +111,17 @@ final class TouchControlSizingTests: XCTestCase {
     func testPortraitFaceButtonsGrowAndFitAtEachSize() {
         for system in SystemID.allCases {
             for availableWidth: CGFloat in [320, 402, 750] {
+                let medium = TouchControlSizing.portrait(availableWidth: availableWidth, system: system,
+                                                         buttonSize: .medium)
                 let diameters = TouchButtonSize.allCases.map { buttonSize in
-                    let width = TouchControlSizing.requiredPortraitWidth(system: system, buttonSize: buttonSize)
-                    let scale = TouchControlSizing.portraitScale(availableWidth: availableWidth, requiredWidth: width)
-                    XCTAssertLessThanOrEqual(width * scale + 24, availableWidth + 0.001)
-                    return 62 * buttonSize.multiplier * scale
+                    let sizing = TouchControlSizing.portrait(availableWidth: availableWidth, system: system,
+                                                             buttonSize: buttonSize)
+                    let width = TouchControlSizing.requiredPortraitWidth(system: system,
+                                                                         faceMultiplier: sizing.faceMultiplier,
+                                                                         groupGap: sizing.groupGap)
+                    XCTAssertLessThanOrEqual(width * sizing.scale + 24, availableWidth + 0.001)
+                    XCTAssertEqual(sizing.scale, medium.scale, "\(system), \(availableWidth), \(buttonSize)")
+                    return 62 * sizing.faceMultiplier * sizing.scale
                 }
                 XCTAssertLessThan(diameters[0], diameters[1], "\(system), \(availableWidth)")
                 XCTAssertLessThan(diameters[1], diameters[2], "\(system), \(availableWidth)")
@@ -143,12 +149,35 @@ final class TouchControlSizingTests: XCTestCase {
                 assertUnfoldedStacksFit(band)
                 XCTAssertLessThanOrEqual(band.size.width, safeSize.width)
                 XCTAssertLessThanOrEqual(band.size.height, safeSize.height)
-                return TouchControlSizing.unfoldedControlSize(in: faceCluster, buttonSize: band.buttonSize).width
+                XCTAssertEqual(band.scale, bands[1][mode].scale)
+                return TouchControlSizing.unfoldedControlSize(in: faceCluster, faceMultiplier: band.faceMultiplier).width
                     * band.scale
             }
             XCTAssertLessThan(diameters[0], diameters[1])
-            XCTAssertLessThan(diameters[1], diameters[2])
+            XCTAssertLessThanOrEqual(diameters[1], diameters[2])
         }
+    }
+
+    func testDuoFaceGrowthUsesSpareSpaceInsteadOfShrinkingOtherControls() {
+        let layout = ConsoleLayout.forSystem(.snes)
+        let narrow = CGSize(width: 320, height: 750)
+        let short = CGSize(width: 600, height: 130)
+        let roomy = CGSize(width: 750, height: 800)
+
+        let mediumNarrow = TouchControlSizing.unfoldedBand(layout: layout, posture: .unfoldedVertical, availableSize: narrow)
+        let largeNarrow = TouchControlSizing.unfoldedBand(layout: layout, posture: .unfoldedVertical,
+                                                         availableSize: narrow, buttonSize: .large)
+        XCTAssertEqual(largeNarrow.scale, mediumNarrow.scale)
+        XCTAssertEqual(largeNarrow.faceMultiplier, 1)
+
+        let mediumShort = TouchControlSizing.halfFoldedBand(layout: layout, availableSize: short)
+        let largeShort = TouchControlSizing.halfFoldedBand(layout: layout, availableSize: short, buttonSize: .large)
+        XCTAssertEqual(largeShort.scale, mediumShort.scale)
+        XCTAssertEqual(largeShort.faceMultiplier, 1)
+
+        let largeRoomy = TouchControlSizing.unfoldedBand(layout: layout, posture: .unfoldedVertical,
+                                                        availableSize: roomy, buttonSize: .large)
+        XCTAssertEqual(largeRoomy.faceMultiplier, TouchButtonSize.large.multiplier)
     }
 
     func testInwardReachUsesAvailableSpaceWithoutShrinkingControls() {
@@ -177,7 +206,7 @@ final class TouchControlSizingTests: XCTestCase {
         let gap = Band.gap * band.scale
         let groups = band.groups.map { group in
             let clusters = group.map { cluster in
-                let base = TouchControlSizing.unfoldedControlSize(in: cluster, buttonSize: band.buttonSize)
+                let base = TouchControlSizing.unfoldedControlSize(in: cluster, faceMultiplier: band.faceMultiplier)
                 let control = CGSize(width: base.width * band.scale, height: base.height * band.scale)
                 switch cluster {
                 case .dpad, .stick: return control
