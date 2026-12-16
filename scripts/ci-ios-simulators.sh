@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Prints iphone=<udid> and ipad=<udid> (for $GITHUB_OUTPUT) from installed iOS runtimes
-# no newer than the selected Xcode's simulator SDK. SDKs with reserved regions require iPhone Duo.
+# no newer than the selected Xcode's simulator SDK. SDKs with reserved regions require iPhone Duo;
+# its iPad comes from the same runtime when that runtime has one.
 # Starts booting both devices so they are ready for the test run.
 #   scripts/ci-ios-simulators.sh [simctl-devices.json sdk-version]   # replaces simctl/xcrun (tests)
 set -euo pipefail
@@ -26,7 +27,8 @@ for runtime in ios:
     if requires_duo and version(runtime) < (27, 1):
         continue
     iphone = pick(runtime, "iPhone Duo", exact=True) if requires_duo else pick(runtime, "iPhone")
-    ipad_runtime = next((r for r in ios if pick(r, "iPad")), runtime) if requires_duo else runtime
+    # One runtime boots faster than two, so prefer an iPad beside the Duo.
+    ipad_runtime = next((r for r in [runtime] + ios if pick(r, "iPad")), runtime) if requires_duo else runtime
     ipad = pick(ipad_runtime, "iPad")
     if iphone and ipad:
         print("iphone=" + iphone["udid"])

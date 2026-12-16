@@ -136,6 +136,12 @@ jobs:
           path: build/ci-ios/SourcePackages
           key: ios-spm-${{ runner.os }}-${{ runner.arch }}-${{ env.DEVELOPER_DIR }}-${{ hashFiles('Server/Package.resolved', 'project.yml') }}
           restore-keys: ios-spm-${{ runner.os }}-${{ runner.arch }}-${{ env.DEVELOPER_DIR }}-
+      # Simulators boot while the app builds; first boot of a runtime takes minutes.
+      - name: Pick and boot iPhone and iPad simulators
+        id: simulators
+        run: |
+          scripts/test-ci-ios-simulators.sh
+          scripts/ci-ios-simulators.sh >> "$GITHUB_OUTPUT"
       - name: Build iOS app and tests
         run: |
           xcodebuild build-for-testing -project SupersEmu.xcodeproj -scheme SupersEmu-iOS \
@@ -147,11 +153,6 @@ jobs:
         with:
           path: build/ci-ios/SourcePackages
           key: ${{ steps.swift_packages.outputs.cache-primary-key }}
-      - name: Pick and boot iPhone and iPad simulators
-        id: simulators
-        run: |
-          scripts/test-ci-ios-simulators.sh
-          scripts/ci-ios-simulators.sh >> "$GITHUB_OUTPUT"
       - name: Test iOS app on iPhone and iPad
         env:
           IPHONE: ${{ steps.simulators.outputs.iphone }}
@@ -162,16 +163,23 @@ jobs:
             echo 'Expected exactly one .xctestrun file from the iOS build' >&2
             exit 1
           fi
+          SECONDS=0
+          for udid in "$IPHONE" "$IPAD"; do xcrun simctl bootstatus "$udid" -b >/dev/null; done
+          echo "Simulators ready after ${SECONDS}s of waiting"
           xcodebuild test-without-building -xctestrun "${test_runs[0]}" \
             -destination "id=$IPHONE" -destination "id=$IPAD" -resultBundlePath build/ci-ios-tests.xcresult
-      - name: Keep test results
-        if: always()
+      - name: Keep failed test results
+        if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ios-test-results
           path: build/ci-ios-tests.xcresult
           retention-days: 7
           if-no-files-found: ignore
+      # Left running, the simulators stall the runner's orphan-process cleanup for minutes.
+      - name: Shut down simulators
+        if: always()
+        run: xcrun simctl shutdown all || true
   checks:
     name: Mac and server checks
     needs: [mac_server, ios_simulator]
