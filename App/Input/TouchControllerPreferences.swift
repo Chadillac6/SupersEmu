@@ -14,6 +14,16 @@ enum TouchHaptics: String, Codable, CaseIterable {
     case strong = "Strong"
 }
 
+struct TouchSliderPercent {
+    let range: ClosedRange<Double>
+    let step: Double
+
+    func units(for value: Double) -> Double { (value * 100).rounded() }
+    var unitsRange: ClosedRange<Double> { units(for: range.lowerBound)...units(for: range.upperBound) }
+    var unitsStep: Double { units(for: step) }
+    func value(for units: Double) -> Double { units / 100 }
+}
+
 struct TouchControllerPreferences: Codable, Equatable {
     var size: TouchButtonSize = .medium
     var reach: TouchButtonReach = .natural

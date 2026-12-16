@@ -243,8 +243,14 @@ struct ControlsView: View {
 
     private func touchSlider(_ title: LocalizedStringKey, field: WritableKeyPath<TouchControllerPreferences, Double>,
                              range: ClosedRange<Double>, step: Double = 0.05, system: SystemID) -> some View {
-        let value = touchControllerStore.preferences(for: system)[keyPath: field]
-        let percent = value.formatted(.percent.precision(.fractionLength(0)))
+        let preference = touchBinding(field, for: system)
+        let percent = preference.wrappedValue.formatted(.percent.precision(.fractionLength(0)))
+        let slider = TouchSliderPercent(range: range, step: step)
+        let units = Binding {
+            slider.units(for: preference.wrappedValue)
+        } set: { value in
+            preference.wrappedValue = slider.value(for: value)
+        }
         return VStack(alignment: .leading, spacing: 6) {
             LabeledContent {
                 Text(percent).monospacedDigit()
@@ -252,7 +258,7 @@ struct ControlsView: View {
                 Text(title)
             }
             .accessibilityHidden(true)
-            Slider(value: touchBinding(field, for: system), in: range, step: step) {
+            Slider(value: units, in: slider.unitsRange, step: slider.unitsStep) {
                 Text(title)
             }
             .accessibilityValue(percent)
