@@ -19,6 +19,7 @@ struct TouchControls: View {
     let band: TouchControlSizing.UnfoldedBand?
     let touchReset: Int
     private let portrait: TouchControlSizing.Portrait
+    private let landscapeScale: CGFloat
     @Environment(\.sceneGeometry) private var sceneGeometry
     @State private var model = TouchPadModel()
     @State private var frames: [String: CGRect] = [:]
@@ -37,10 +38,12 @@ struct TouchControls: View {
         self.touchReset = touchReset
         portrait = TouchControlSizing.portrait(availableWidth: availableWidth, system: input.layout.system,
                                              buttonSize: buttonSize)
+        landscapeScale = TouchControlSizing.landscapeScale(availableWidth: availableWidth, system: input.layout.system,
+                                                           buttonSize: buttonSize)
     }
 
     var body: some View {
-        TouchReachLayout(reach: reach, limit: (band?.arrangesGroupsHorizontally ?? !isCompactPortrait) ? 36 : 10) {
+        TouchReachLayout(reach: reach, limit: isCompactPortrait ? 24 : 64, bandInset: band?.reachInset) {
             if let band {
                 if band.scale > 0 {
                     unfoldedLayout(band)
@@ -50,10 +53,10 @@ struct TouchControls: View {
             } else if isCompactPortrait {
                 if portrait.scale > 0 {
                     portraitLayout(scale: portrait.scale)
-                        .padding(.horizontal, 12)
+                        .padding(.horizontal, TouchControlSizing.Portrait.horizontalInset)
                         .padding(.vertical, 8)
                 }
-            } else {
+            } else if landscapeScale > 0 {
                 landscapeLayout
                     .padding(.horizontal, 10)
                     .padding(.vertical, 12)
@@ -74,7 +77,7 @@ struct TouchControls: View {
         typealias Band = TouchControlSizing.UnfoldedBand
         return HStack(spacing: 0) {
             ForEach(band.groups.indices, id: \.self) { index in
-                if index > 0 { Spacer(minLength: reach.groupGap(Band.groupGap) * band.scale) }
+                if index > 0 { Spacer(minLength: band.groupGap * band.scale) }
                 let layout = band.arrangesGroupsHorizontally
                     ? AnyLayout(HStackLayout(spacing: Band.gap * band.scale))
                     : AnyLayout(VStackLayout(spacing: Band.gap * band.scale))
@@ -196,7 +199,7 @@ struct TouchControls: View {
                 HStack(spacing: 4) { faceButton("X", size: 34); faceButton("Y", size: 34); faceButton("Z", size: 34) }
                 HStack(spacing: 4) { faceButton("A", size: 38); faceButton("B", size: 38); faceButton("C", size: 38) }
             }
-            .frame(width: 3 * 38 * buttonSize.multiplier + 8)
+            .frame(width: (3 * 38 * buttonSize.multiplier + 8) * landscapeScale)
         }
     }
 
@@ -218,7 +221,7 @@ struct TouchControls: View {
     private var legacyDreamcast: some View {
         HStack(alignment: .center, spacing: 0) {
             HStack(spacing: 10) {
-                analogStick(radius: 42)
+                analogStick(radius: 42 * landscapeScale)
                 legacyDpad(size: 30)
             }
             Spacer(minLength: 0)
@@ -235,9 +238,9 @@ struct TouchControls: View {
         HStack(alignment: .center, spacing: 0) {
             VStack(spacing: 8) {
                 pill("Z")
-                analogStick(radius: 46)
+                analogStick(radius: 46 * landscapeScale)
             }
-            .frame(width: 118)
+            .frame(width: 118 * landscapeScale)
             Spacer(minLength: 0)
             VStack(spacing: 8) {
                 HStack(spacing: 6) { pill("L"); pill("R") }
@@ -246,10 +249,10 @@ struct TouchControls: View {
             }
             Spacer(minLength: 0)
             VStack(spacing: 4) {
-                cButtonCross(size: 30, scale: 1)
+                cButtonCross(size: 30 * landscapeScale, scale: landscapeScale)
                 HStack(spacing: 10) { faceButton("B").offset(y: -8); faceButton("A").offset(y: 8) }
             }
-            .frame(width: 118)
+            .frame(minWidth: 118 * landscapeScale)
         }
     }
 
@@ -392,7 +395,8 @@ struct TouchControls: View {
     }
 
     private func legacyDpad(size: CGFloat = 44) -> some View {
-        VStack(spacing: 2) {
+        let size = size * landscapeScale
+        return VStack(spacing: 2) {
             pad("Up", label: "▲", size: size)
             HStack(spacing: size * 0.68) { pad("Left", label: "◀", size: size); pad("Right", label: "▶", size: size) }
             pad("Down", label: "▼", size: size)
@@ -433,7 +437,8 @@ struct TouchControls: View {
     }
 
     private func faceButton(_ control: String, label: String? = nil, size: CGFloat = 44) -> some View {
-        pad(control, label: label, size: size * (isCompactPortrait ? portrait.faceMultiplier : buttonSize.multiplier))
+        pad(control, label: label, size: size * (isCompactPortrait
+            ? portrait.faceMultiplier : buttonSize.multiplier * landscapeScale))
     }
 
     private func pad(_ control: String, label: String? = nil, size: CGFloat = 44) -> some View {
@@ -445,10 +450,10 @@ struct TouchControls: View {
             .accessibilityIdentifier("pad-\(control)")
     }
 
-    private func pill(_ control: String, label: String? = nil, width: CGFloat = 50, height: CGFloat = 28) -> some View {
+    private func pill(_ control: String, label: String? = nil, width: CGFloat? = nil, height: CGFloat? = nil) -> some View {
         Capsule()
             .fill(.white.opacity(model.pressed.contains(control) ? 0.45 : 0.18))
-            .frame(width: width, height: height)
+            .frame(width: width ?? 50 * landscapeScale, height: height ?? 28 * landscapeScale)
             .overlay(Text(label ?? control).font(.caption.bold()).lineLimit(1).minimumScaleFactor(0.7))
             .background(zoneFrame(control))
             .accessibilityIdentifier("pad-\(control)")
@@ -484,6 +489,7 @@ struct TouchControls: View {
 private struct TouchReachLayout: Layout {
     let reach: TouchButtonReach
     let limit: CGFloat
+    let bandInset: CGFloat?
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         guard let deck = subviews.first else { return .zero }
@@ -503,7 +509,7 @@ private struct TouchReachLayout: Layout {
     private func horizontalInset(proposal: ProposedViewSize, deck: LayoutSubview) -> CGFloat {
         guard reach == .inward, let width = proposal.width, width.isFinite else { return 0 }
         let minimumWidth = deck.sizeThatFits(ProposedViewSize(width: 0, height: proposal.height)).width
-        return reach.inset(availableWidth: width, minimumWidth: minimumWidth, limit: limit)
+        return reach.inset(availableWidth: width, minimumWidth: minimumWidth, limit: bandInset ?? limit)
     }
 }
 

@@ -83,27 +83,26 @@ final class TouchControlSizingTests: XCTestCase {
     }
 
     func testSNESPortraitScaleFits402PointWidth() {
-        let requiredWidth = TouchControlSizing.requiredPortraitWidth(system: .snes)
-        let scale = TouchControlSizing.portraitScale(availableWidth: 402, requiredWidth: requiredWidth)
+        let sizing = TouchControlSizing.portrait(availableWidth: 402, system: .snes, buttonSize: .medium)
+        let requiredWidth = TouchControlSizing.requiredPortraitWidth(system: .snes, faceMultiplier: sizing.faceMultiplier)
 
-        XCTAssertTrue((0.75...1.3).contains(scale))
-        XCTAssertLessThanOrEqual(requiredWidth * scale, 402 - 24)
+        XCTAssertGreaterThan(sizing.scale, 378.0 / 370.0)
+        XCTAssertLessThanOrEqual(requiredWidth * sizing.scale + 8, 402.001)
     }
 
     func testPortraitScaleCapsAt1Point3For750PointWidth() {
-        let requiredWidth = TouchControlSizing.requiredPortraitWidth(system: .snes)
-
-        XCTAssertEqual(TouchControlSizing.portraitScale(availableWidth: 750, requiredWidth: requiredWidth), 1.3)
+        let sizing = TouchControlSizing.portrait(availableWidth: 750, system: .snes, buttonSize: .medium)
+        XCTAssertEqual(sizing.scale, 1.43, accuracy: 0.001)
     }
 
     func testPortraitControlsFitAllSystemsAt402Points() {
         for system in SystemID.allCases {
-            let requiredWidth = TouchControlSizing.requiredPortraitWidth(system: system)
-            let scale = TouchControlSizing.portraitScale(availableWidth: 402, requiredWidth: requiredWidth)
+            let sizing = TouchControlSizing.portrait(availableWidth: 402, system: system, buttonSize: .medium)
+            let requiredWidth = TouchControlSizing.requiredPortraitWidth(system: system, faceMultiplier: sizing.faceMultiplier)
 
             XCTAssertTrue(
-                requiredWidth * scale <= 402 - 24 + 0.001 || scale == 0.75,
-                "\(system) controls should fit at 402 points or use the minimum scale"
+                requiredWidth * sizing.scale + 8 <= 402.001,
+                "\(system) controls should fit at 402 points"
             )
         }
     }
@@ -119,8 +118,10 @@ final class TouchControlSizingTests: XCTestCase {
                     let width = TouchControlSizing.requiredPortraitWidth(system: system,
                                                                          faceMultiplier: sizing.faceMultiplier,
                                                                          groupGap: sizing.groupGap)
-                    XCTAssertLessThanOrEqual(width * sizing.scale + 24, availableWidth + 0.001)
-                    XCTAssertEqual(sizing.scale, medium.scale, "\(system), \(availableWidth), \(buttonSize)")
+                    XCTAssertLessThanOrEqual(width * sizing.scale + 8, availableWidth + 0.001)
+                    if buttonSize == .large {
+                        XCTAssertGreaterThanOrEqual(sizing.scale, medium.scale, "\(system), \(availableWidth)")
+                    }
                     return 62 * sizing.faceMultiplier * sizing.scale
                 }
                 XCTAssertLessThan(diameters[0], diameters[1], "\(system), \(availableWidth)")
@@ -149,7 +150,9 @@ final class TouchControlSizingTests: XCTestCase {
                 assertUnfoldedStacksFit(band)
                 XCTAssertLessThanOrEqual(band.size.width, safeSize.width)
                 XCTAssertLessThanOrEqual(band.size.height, safeSize.height)
-                XCTAssertEqual(band.scale, bands[1][mode].scale)
+                if band.faceMultiplier >= 1 {
+                    XCTAssertGreaterThanOrEqual(band.scale, bands[0][mode].scale)
+                }
                 return TouchControlSizing.unfoldedControlSize(in: faceCluster, faceMultiplier: band.faceMultiplier).width
                     * band.scale
             }
@@ -167,12 +170,12 @@ final class TouchControlSizingTests: XCTestCase {
         let mediumNarrow = TouchControlSizing.unfoldedBand(layout: layout, posture: .unfoldedVertical, availableSize: narrow)
         let largeNarrow = TouchControlSizing.unfoldedBand(layout: layout, posture: .unfoldedVertical,
                                                          availableSize: narrow, buttonSize: .large)
-        XCTAssertEqual(largeNarrow.scale, mediumNarrow.scale)
+        XCTAssertGreaterThanOrEqual(largeNarrow.scale, mediumNarrow.scale)
         XCTAssertEqual(largeNarrow.faceMultiplier, 1)
 
         let mediumShort = TouchControlSizing.halfFoldedBand(layout: layout, availableSize: short)
         let largeShort = TouchControlSizing.halfFoldedBand(layout: layout, availableSize: short, buttonSize: .large)
-        XCTAssertEqual(largeShort.scale, mediumShort.scale)
+        XCTAssertGreaterThanOrEqual(largeShort.scale, mediumShort.scale)
         XCTAssertEqual(largeShort.faceMultiplier, 1)
 
         let largeRoomy = TouchControlSizing.unfoldedBand(layout: layout, posture: .unfoldedVertical,
@@ -192,6 +195,47 @@ final class TouchControlSizingTests: XCTestCase {
         XCTAssertEqual(inward.inset(availableWidth: deckWidth, minimumWidth: minimumInwardWidth, limit: 10), 4)
         XCTAssertEqual(inward.inset(availableWidth: 500, minimumWidth: minimumInwardWidth, limit: 10), 10)
         XCTAssertEqual(inward.inset(availableWidth: 350, minimumWidth: minimumInwardWidth, limit: 10), 0)
+    }
+
+    func testDuoInwardReachMovesBothOuterGroupsWithoutChangingTheirSize() {
+        for system in ConsoleLayout.systems(on: .iOS) {
+            let layout = ConsoleLayout.forSystem(system)
+            for buttonSize in TouchButtonSize.allCases {
+                for (size, posture, minimumInset) in [
+                    (CGSize(width: 744, height: 1040), ScenePosture.unfoldedVertical, 24.0),
+                    (CGSize(width: 1040, height: 744), .unfoldedHorizontal, 48.0),
+                    (CGSize(width: 744, height: 460), .halfFolded, 24.0),
+                ] {
+                    func band(_ reach: TouchButtonReach) -> TouchControlSizing.UnfoldedBand {
+                        if posture == .halfFolded {
+                            return TouchControlSizing.halfFoldedBand(layout: layout, availableSize: size,
+                                                                     buttonSize: buttonSize, reach: reach)
+                        }
+                        return TouchControlSizing.unfoldedBand(layout: layout, posture: posture, availableSize: size,
+                                                               buttonSize: buttonSize, reach: reach)
+                    }
+                    let natural = band(.natural)
+                    let inward = band(.inward)
+                    XCTAssertEqual(inward.scale, natural.scale)
+                    XCTAssertEqual(inward.faceMultiplier, natural.faceMultiplier)
+                    XCTAssertEqual(natural.reachInset, 0)
+                    XCTAssertGreaterThanOrEqual(inward.reachInset, minimumInset, "\(system), \(posture)")
+                    XCTAssertLessThanOrEqual(inward.size.width + 2 * inward.reachInset, size.width + 0.001)
+                    assertUnfoldedStacksFit(inward)
+                }
+            }
+        }
+    }
+
+    func testLandscapeSizesGrowOnPhone() {
+        for system in SystemID.allCases {
+            let scales = TouchButtonSize.allCases.map {
+                TouchControlSizing.landscapeScale(availableWidth: 700, system: system, buttonSize: $0)
+            }
+            XCTAssertGreaterThan(scales[0], 1)
+            XCTAssertGreaterThan(scales[1], scales[0])
+            XCTAssertGreaterThan(scales[2], scales[1])
+        }
     }
 
     private func assertUnfoldedStacksFit(_ band: TouchControlSizing.UnfoldedBand) {
@@ -219,7 +263,7 @@ final class TouchControlSizingTests: XCTestCase {
             }
             return stack(clusters, horizontally: band.arrangesGroupsHorizontally, gap: gap)
         }
-        let content = stack(groups, horizontally: true, gap: Band.groupGap * band.scale)
+        let content = stack(groups, horizontally: true, gap: band.groupGap * band.scale)
         XCTAssertLessThanOrEqual(content.width + 2 * Band.horizontalInset, band.size.width + 0.001)
         XCTAssertLessThanOrEqual(content.height + 2 * Band.verticalInset, band.size.height + 0.001)
     }
