@@ -200,6 +200,9 @@ static NSString *describeDifference(NSData *a, NSData *b) {
 
 /// Emulate + capture time per frame, reported in the test log. Host-machine numbers only.
 - (void)testEachCoreReportsFrameTime {
+#if TARGET_OS_SIMULATOR
+    XCTSkip(@"Frame time is a Mac benchmark; simulator numbers are noise and cost minutes of CI");
+#endif
     [self forEachFixture:^(const CoreFixture &fixture, SELibretroHost *host) {
         [host runFrames:60];
         const NSInteger frames = 300;
