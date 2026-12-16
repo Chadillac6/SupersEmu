@@ -196,14 +196,15 @@ enum TouchControlSizing {
         let face = result.faceMultiplier
         let scale = result.scale
         let widthBudget = max(0, availableWidth - 2 * Portrait.horizontalInset) / scale
-        func width(gap: CGFloat, growth: CGFloat, spacing: CGFloat) -> CGFloat {
-            func multiplier(_ requested: CGFloat) -> CGFloat {
-                min(1, requested) + max(0, requested - 1) * growth
-            }
-            return requiredPortraitWidth(system: system, faceMultiplier: face * multiplier(preferences.faceScale),
-                                         groupGap: gap, directionMultiplier: multiplier(preferences.directionScale),
-                                         utilityMultiplier: multiplier(preferences.utilityScale), spacing: spacing,
-                                         cButtonMultiplier: multiplier(preferences.faceScale))
+        func multiplier(_ requested: CGFloat, growth: CGFloat) -> CGFloat {
+            min(1, requested) + max(0, requested - 1) * growth
+        }
+        func width(gap: CGFloat, growth: CGFloat, spacing: CGFloat, faceGrowth: CGFloat? = nil) -> CGFloat {
+            requiredPortraitWidth(system: system,
+                                  faceMultiplier: face * multiplier(preferences.faceScale, growth: faceGrowth ?? growth),
+                                  groupGap: gap, directionMultiplier: multiplier(preferences.directionScale, growth: growth),
+                                  utilityMultiplier: multiplier(preferences.utilityScale, growth: growth), spacing: spacing,
+                                  cButtonMultiplier: multiplier(preferences.faceScale, growth: growth))
         }
         let naturalGap = result.groupGap * preferences.spacing
         let spacing = preferences.spacing <= 1 ? preferences.spacing : 1 + (preferences.spacing - 1) * fractionThatFits {
@@ -212,15 +213,20 @@ enum TouchControlSizing {
         let spareWidth = max(0, widthBudget - width(gap: 0, growth: 0, spacing: spacing)) * scale
         let reservedInset = preferences.reach == .natural ? min(24, spareWidth / 2) * preferences.extraInset : 0
         let innerBudget = widthBudget - 2 * reservedInset / scale
-        let growth = fractionThatFits { width(gap: 0, growth: $0, spacing: spacing) <= innerBudget }
-        let gap = naturalGap * fractionThatFits { width(gap: naturalGap * $0, growth: growth, spacing: spacing) <= innerBudget }
-        func multiplier(_ requested: CGFloat) -> CGFloat {
-            min(1, requested) + max(0, requested - 1) * growth
+        let hasSeparateFaceRow = system.controlFamily == .n64
+        let growth = fractionThatFits {
+            width(gap: 0, growth: $0, spacing: spacing, faceGrowth: hasSeparateFaceRow ? 0 : nil) <= innerBudget
         }
-        result.faceMultiplier *= multiplier(preferences.faceScale)
-        result.cButtonMultiplier = multiplier(preferences.faceScale)
-        result.directionMultiplier = multiplier(preferences.directionScale)
-        result.utilityMultiplier = multiplier(preferences.utilityScale)
+        let faceGrowth = hasSeparateFaceRow ? fractionThatFits {
+            width(gap: 0, growth: growth, spacing: spacing, faceGrowth: $0) <= innerBudget
+        } : growth
+        let gap = naturalGap * fractionThatFits {
+            width(gap: naturalGap * $0, growth: growth, spacing: spacing, faceGrowth: faceGrowth) <= innerBudget
+        }
+        result.faceMultiplier *= multiplier(preferences.faceScale, growth: faceGrowth)
+        result.cButtonMultiplier = multiplier(preferences.faceScale, growth: growth)
+        result.directionMultiplier = multiplier(preferences.directionScale, growth: growth)
+        result.utilityMultiplier = multiplier(preferences.utilityScale, growth: growth)
         result.spacingMultiplier = spacing
         result.groupGap = gap
         result.reachInset = preferences.reach == .inward ? nil : reservedInset

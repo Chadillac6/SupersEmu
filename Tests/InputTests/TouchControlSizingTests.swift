@@ -2,6 +2,21 @@ import XCTest
 import SupersEmuKit
 
 final class TouchControlSizingTests: XCTestCase {
+    func testN64PortraitABCanUseSpaceInItsOwnRow() {
+        var profile = TouchControllerPreferences()
+        let baseline = TouchControlSizing.portrait(availableWidth: 390, system: .n64, preferences: profile)
+        profile.faceScale = 1.45
+        let custom = TouchControlSizing.portrait(availableWidth: 390, system: .n64, preferences: profile)
+        XCTAssertEqual(custom.faceButtonSize, baseline.faceButtonSize * 1.45, accuracy: 0.001)
+        XCTAssertLessThan(custom.cButtonMultiplier, 1.45)
+        XCTAssertEqual(custom.directionScale, baseline.directionScale)
+        XCTAssertEqual(custom.utilityScale, baseline.utilityScale)
+        XCTAssertLessThanOrEqual(TouchControlSizing.requiredPortraitWidth(
+            system: .n64, faceMultiplier: custom.faceMultiplier, groupGap: custom.groupGap,
+            spacing: custom.spacingMultiplier, cButtonMultiplier: custom.cButtonMultiplier
+        ) * custom.scale + 8, 390.001)
+    }
+
     func testCompactPortraitDirectionSizeKeepsSNESFaceButtonsUnchanged() {
         var profile = TouchControllerPreferences()
         let baseline = TouchControlSizing.portrait(availableWidth: 440, system: .snes, preferences: profile)
