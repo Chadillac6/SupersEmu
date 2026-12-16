@@ -96,11 +96,11 @@ struct TouchControls: View {
     private func unfoldedCluster(_ cluster: UnfoldedTouchCluster, band: TouchControlSizing.UnfoldedBand) -> some View {
         let scale = band.scale
         let size = TouchControlSizing.unfoldedControlSize(in: cluster, faceMultiplier: band.faceMultiplier,
-                                                        preferences: preferences)
+                                                        preferences: preferences, usesPortraitDpad: band.usesPortraitDpad)
         let gap = band.gap * scale
         switch cluster {
         case .dpad:
-            portraitDpad(scale: size.width * scale / 156)
+            portraitDpad(scale: size.width * scale / TouchControlSizing.Portrait.dpadDiameter)
         case .stick:
             analogStick(radius: size.width * scale / 2, containsThumb: true)
         default:
@@ -386,7 +386,7 @@ struct TouchControls: View {
 
     @ViewBuilder
     private func portraitDpad(scale: CGFloat) -> some View {
-        let diameter = 156 * scale
+        let diameter = TouchControlSizing.Portrait.dpadDiameter * scale
         let button = 56 * scale
         if preferences.dpadStyle == .cross {
             crossDpad(width: diameter, height: diameter)

@@ -2,6 +2,25 @@ import XCTest
 import SupersEmuKit
 
 final class TouchControlSizingTests: XCTestCase {
+    func testIncreasingDirectionSizeDoesNotShrinkCompactSNESDpad() {
+        for width: CGFloat in [320, 402, 440] {
+            let size = CGSize(width: width, height: 800)
+            var profile = TouchControllerPreferences()
+            var previous = TouchControlSizing.Portrait.dpadDiameter
+                * TouchControlSizing.portrait(availableWidth: width, system: .snes, buttonSize: profile.size).scale
+            for multiplier in [1.05, 1.25, 1.45] {
+                profile.directionScale = multiplier
+                let band = TouchControlSizing.compactCustomBand(layout: .forSystem(.snes), availableSize: size,
+                                                                portrait: true, preferences: profile)
+                let diameter = TouchControlSizing.unfoldedControlSize(in: .dpad, preferences: profile,
+                                                                    usesPortraitDpad: band.usesPortraitDpad).width * band.scale
+                XCTAssertGreaterThan(diameter, previous, "Width \(width), multiplier \(multiplier)")
+                XCTAssertLessThanOrEqual(band.size.width, width + 0.001)
+                previous = diameter
+            }
+        }
+    }
+
     func testCustomBandsFitAndApplyIndependentSizesSpacingAndReach() {
         var preferences = TouchControllerPreferences()
         preferences.faceScale = 1.35
