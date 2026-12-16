@@ -10,11 +10,13 @@ struct PlayerView: View {
     @Environment(ScenePostureSource.self) private var postureSource
     @AppStorage(PlayerChrome.hideTouchControlsKey) private var hideTouchControls = true
     @AppStorage(HalfFoldedLayout.settingKey) private var halfFoldedMode = false
-    @AppStorage(TouchButtonSize.settingKey) private var touchButtonSize: TouchButtonSize = .medium
-    @AppStorage(TouchButtonReach.settingKey) private var touchButtonReach: TouchButtonReach = .natural
+    @State private var touchControllerStore = TouchControllerStore.shared
     @State private var hub = ControllerHub.shared
     @State private var playerWidth: CGFloat = 0
     private var isUnfolded: Bool { postureSource.posture.isUnfolded }
+    private var touchPreferences: TouchControllerPreferences {
+        touchControllerStore.preferences(for: session.input.layout.system)
+    }
     private static let touchDeckBackdrop = Color(white: 0.08)
     #endif
     @AppStorage(DiagnosticsSettings.Key.showPerformanceOverlay)
@@ -150,10 +152,12 @@ struct PlayerView: View {
             playerWidth = width
             guard !isUnfolded else { return }
             let system = session.input.layout.system
+            let preferences = touchPreferences
             let scale = sceneGeometry.usesPortraitTouchControls
-                ? TouchControlSizing.portrait(availableWidth: width, system: system, buttonSize: touchButtonSize).scale
-                : TouchControlSizing.landscapeScale(availableWidth: width, system: system, buttonSize: touchButtonSize)
-            session.recordEvent("touch-controls width=\(Int(width)) scale=\(String(format: "%.2f", scale))")
+                ? TouchControlSizing.portrait(availableWidth: width, system: system, buttonSize: preferences.size).scale
+                : TouchControlSizing.landscapeScale(availableWidth: width, system: system, buttonSize: preferences.size)
+            let actualScale = preferences.usesCustomGeometry ? compactBand(width: width, preferences: preferences).scale : scale
+            session.recordEvent("touch-controls width=\(Int(width)) scale=\(String(format: "%.2f", actualScale))")
         }
         .defersSystemGestures(on: .all)
         .persistentSystemOverlays(.hidden)
@@ -363,6 +367,14 @@ struct PlayerView: View {
             #endif
     }
 
+    #if os(iOS)
+    private func compactBand(width: CGFloat, preferences: TouchControllerPreferences) -> TouchControlSizing.UnfoldedBand {
+        TouchControlSizing.compactCustomBand(layout: session.input.layout,
+            availableSize: CGSize(width: width, height: sceneGeometry.usableBounds.height),
+            portrait: sceneGeometry.usesPortraitTouchControls, preferences: preferences)
+    }
+    #endif
+
     private var standardBody: some View {
         VStack(spacing: 0) {
             screenView
@@ -372,18 +384,21 @@ struct PlayerView: View {
                 #endif
             #if os(iOS)
             if chrome.showsTouchControls {
+                let preferences = touchPreferences
                 if isUnfolded {
                     let band = TouchControlSizing.unfoldedBand(
                         layout: session.input.layout, posture: postureSource.posture,
-                        availableSize: sceneGeometry.usableBounds.size, buttonSize: touchButtonSize, reach: touchButtonReach)
+                        availableSize: sceneGeometry.usableBounds.size, buttonSize: preferences.size, reach: preferences.reach,
+                        preferences: preferences)
                     TouchControls(input: session.input, availableWidth: sceneGeometry.usableBounds.width,
-                                  buttonSize: touchButtonSize, reach: touchButtonReach,
+                                  preferences: preferences,
                                   band: band, touchReset: session.touchReset)
                         .frame(height: band.size.height)
                         .transition(.identity)
                 } else {
-                    TouchControls(input: session.input, availableWidth: playerWidth > 0 ? playerWidth : 375,
-                                  buttonSize: touchButtonSize, reach: touchButtonReach,
+                    let width = playerWidth > 0 ? playerWidth : 375
+                    let band = preferences.usesCustomGeometry ? compactBand(width: width, preferences: preferences) : nil
+                    TouchControls(input: session.input, availableWidth: width, preferences: preferences, band: band,
                                   touchReset: session.touchReset)
                         .containerRelativeFrame(.horizontal)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -415,16 +430,17 @@ struct PlayerView: View {
             .accessibilityIdentifier("half-fold-hinge")
 
             if chrome.showsTouchControls {
+                let preferences = touchPreferences
                 let band = TouchControlSizing.halfFoldedBand(
                     layout: session.input.layout,
                     availableSize: CGSize(width: metrics.totalSize.width, height: controlsHeight),
-                    buttonSize: touchButtonSize, reach: touchButtonReach)
+                    buttonSize: preferences.size, reach: preferences.reach, preferences: preferences)
                 VStack(spacing: 0) {
                     halfFoldQuickStrip
                         .frame(height: quickStripHeight)
                     Spacer(minLength: 0)
                     TouchControls(input: session.input, availableWidth: metrics.totalSize.width,
-                                  buttonSize: touchButtonSize, reach: touchButtonReach,
+                                  preferences: preferences,
                                   band: band, touchReset: session.touchReset)
                         .frame(height: band.size.height)
                     Spacer(minLength: 0)

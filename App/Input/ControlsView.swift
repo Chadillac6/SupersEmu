@@ -28,8 +28,8 @@ struct ControlsView: View {
     #if os(iOS)
     @Environment(ScenePostureSource.self) private var postureSource
     @AppStorage(PlayerChrome.hideTouchControlsKey) private var hideTouchControls = true
-    @AppStorage(TouchButtonSize.settingKey) private var touchButtonSize: TouchButtonSize = .medium
-    @AppStorage(TouchButtonReach.settingKey) private var touchButtonReach: TouchButtonReach = .natural
+    @State private var touchControllerStore = TouchControllerStore.shared
+    @State private var touchSystem: SystemID = .snes
     @State private var copiedDisplayDiagnostics = false
     @AppStorage(HalfFoldedLayout.settingKey) private var halfFoldedMode = false
     #endif
@@ -171,20 +171,91 @@ struct ControlsView: View {
     }
 
     #if os(iOS)
+    @ViewBuilder
     private var touchPreferences: some View {
+        let target = fixedSystem ?? touchSystem
         Section("Virtual Controls") {
-            Picker("Button Size", selection: $touchButtonSize) {
+            if fixedSystem == nil {
+                Picker("Console", selection: $touchSystem) {
+                    ForEach(ConsoleLayout.systems(on: .current), id: \.self) {
+                        Text(ConsoleLayout.title(for: $0)).tag($0)
+                    }
+                }
+                .accessibilityIdentifier("controls-touch-console")
+            } else {
+                LabeledContent("Console", value: ConsoleLayout.title(for: target))
+            }
+            Picker("Controller Theme", selection: touchBinding(\.theme, for: target)) {
+                ForEach(TouchControllerTheme.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }
+            .accessibilityIdentifier("controls-touch-theme")
+        }
+        Section {
+            Picker("Button Size", selection: touchBinding(\.size, for: target)) {
                 Text("Small").tag(TouchButtonSize.small)
                 Text("Medium").tag(TouchButtonSize.medium)
                 Text("Large").tag(TouchButtonSize.large)
             }
             .accessibilityIdentifier("controls-touch-button-size")
 
-            Picker("Thumb Reach", selection: $touchButtonReach) {
+            Picker("Thumb Reach", selection: touchBinding(\.reach, for: target)) {
                 Text("Natural").tag(TouchButtonReach.natural)
                 Text("Inward").tag(TouchButtonReach.inward)
             }
             .accessibilityIdentifier("controls-touch-button-reach")
+
+            touchSlider("Inward Position", field: \.extraInset, range: 0...1, system: target)
+                .disabled(touchControllerStore.preferences(for: target).reach == .inward)
+            touchSlider("Face Button Size", field: \.faceScale, range: 0.65...1.45, system: target)
+            touchSlider("D-pad and Stick Size", field: \.directionScale, range: 0.65...1.45, system: target)
+            touchSlider("Shoulder and Menu Button Size", field: \.utilityScale, range: 0.65...1.45, system: target)
+            touchSlider("Button Spacing", field: \.spacing, range: 0.5...1.8, system: target)
+        } header: {
+            Text("Size and Reach")
+        } footer: {
+            Text("The controls fit the available screen space. Choose Natural reach to fine-tune the inward position.")
+        }
+        Section("Feel and Visibility") {
+            Picker("D-pad Style", selection: touchBinding(\.dpadStyle, for: target)) {
+                ForEach(TouchDpadStyle.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }
+            touchSlider("D-pad Dead Zone", field: \.deadzone, range: 0...0.45, step: 0.01, system: target)
+            touchSlider("Opacity", field: \.opacity, range: 0.25...1, system: target)
+            Picker("Haptics", selection: touchBinding(\.haptics, for: target)) {
+                ForEach(TouchHaptics.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }
+            Toggle("Highlight Pressed Buttons", isOn: touchBinding(\.highlightsPresses, for: target))
+            Button("Reset Virtual Controls", role: .destructive) { touchControllerStore.reset(target) }
+                .accessibilityIdentifier("controls-touch-reset")
+        }
+    }
+
+    private func touchBinding<Value>(_ keyPath: WritableKeyPath<TouchControllerPreferences, Value>,
+                                     for system: SystemID) -> Binding<Value> {
+        Binding {
+            touchControllerStore.preferences(for: system)[keyPath: keyPath]
+        } set: { value in
+            var preferences = touchControllerStore.preferences(for: system)
+            preferences[keyPath: keyPath] = value
+            touchControllerStore.save(preferences, for: system)
+        }
+    }
+
+    private func touchSlider(_ title: LocalizedStringKey, field: WritableKeyPath<TouchControllerPreferences, Double>,
+                             range: ClosedRange<Double>, step: Double = 0.05, system: SystemID) -> some View {
+        let value = touchControllerStore.preferences(for: system)[keyPath: field]
+        let percent = value.formatted(.percent.precision(.fractionLength(0)))
+        return VStack(alignment: .leading, spacing: 6) {
+            LabeledContent {
+                Text(percent).monospacedDigit()
+            } label: {
+                Text(title)
+            }
+            .accessibilityHidden(true)
+            Slider(value: touchBinding(field, for: system), in: range, step: step) {
+                Text(title)
+            }
+            .accessibilityValue(percent)
         }
     }
 
