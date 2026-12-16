@@ -11,6 +11,7 @@ struct TouchZone: Equatable {
     let frame: CGRect
     let kind: Kind
     var deadzone: CGFloat = 0.18
+    var dpadStyle: TouchDpadStyle = .buttons
 }
 
 enum TouchZones {
@@ -28,7 +29,17 @@ enum TouchZones {
             let dx = point.x - center.x
             let dy = center.y - point.y
             let distance = hypot(dx, dy)
-            if radius > 0, distance > 0, distance >= radius * zone.deadzone, distance <= radius * 1.25 {
+            if zone.dpadStyle == .cross {
+                if radius > 0, distance >= radius * zone.deadzone {
+                    let halfArm = radius / 3
+                    if abs(dx) <= halfArm, abs(dy) > halfArm, abs(dy) <= radius {
+                        return [dy > 0 ? "Up" : "Down"]
+                    }
+                    if abs(dy) <= halfArm, abs(dx) > halfArm, abs(dx) <= radius {
+                        return [dx > 0 ? "Right" : "Left"]
+                    }
+                }
+            } else if radius > 0, distance > 0, distance >= radius * zone.deadzone, distance <= radius * 1.25 {
                 let degrees = atan2(dy, dx) * 180 / .pi
                 let sector = (Int((degrees / 45).rounded()) % 8 + 8) % 8
                 var controls = Set<String>()

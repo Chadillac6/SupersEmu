@@ -1,6 +1,19 @@
 import XCTest
 
 final class TouchZonesTests: XCTestCase {
+    func testCrossArmCornerOnlySendsTheDrawnDirection() {
+        var zone = TouchZone(id: "DPad", frame: CGRect(x: 0, y: 0, width: 90, height: 90),
+                             kind: .dpad, dpadStyle: .cross)
+        XCTAssertEqual(TouchZones.controls(at: CGPoint(x: 59, y: 29), zones: [zone]), ["Up"])
+        XCTAssertEqual(TouchZones.controls(at: CGPoint(x: 61, y: 32), zones: [zone]), ["Right"])
+        XCTAssertEqual(TouchZones.controls(at: CGPoint(x: 61, y: 29), zones: [zone]), [])
+        XCTAssertEqual(TouchZones.controls(at: CGPoint(x: 45, y: 45), zones: [zone]), [])
+        XCTAssertEqual(TouchZones.controls(at: CGPoint(x: 16, y: 59), zones: [zone]), ["Left"])
+        XCTAssertEqual(TouchZones.controls(at: CGPoint(x: 30, y: 61), zones: [zone]), ["Down"])
+        zone.deadzone = 0.45
+        XCTAssertEqual(TouchZones.controls(at: CGPoint(x: 45, y: 28), zones: [zone]), [])
+    }
+
     func testTouchZoneEqualityIncludesIdentityAndFrame() {
         let zone = TouchZone(id: "A", frame: CGRect(x: 10, y: 20, width: 40, height: 40), kind: .button)
 

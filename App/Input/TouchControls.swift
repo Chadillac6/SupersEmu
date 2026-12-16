@@ -139,7 +139,8 @@ struct TouchControls: View {
             default: kind = .button
             }
             return TouchZone(id: id, frame: frame, kind: kind,
-                             deadzone: kind == .dpad ? preferences.deadzone : 0.18)
+                             deadzone: kind == .dpad ? preferences.deadzone : 0.18,
+                             dpadStyle: kind == .dpad ? preferences.dpadStyle : .buttons)
         }
     }
 
