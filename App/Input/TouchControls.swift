@@ -430,8 +430,8 @@ struct TouchControls: View {
             }
             crossArm("Down", label: "▼", size: side)
         }
-        .frame(width: width, height: height)
         .background(zoneFrame("DPad"))
+        .frame(width: width, height: height)
     }
 
     private func crossArm(_ id: String, label: String, size: CGFloat) -> some View {
