@@ -149,11 +149,10 @@ struct PlayerView: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
             playerWidth = width
             guard !isUnfolded else { return }
-            let requiredWidth = TouchControlSizing.requiredPortraitWidth(system: session.input.layout.system)
-            let isCompactPortrait = sceneGeometry.usesPortraitTouchControls
-            let scale = isCompactPortrait
-                ? TouchControlSizing.portraitScale(availableWidth: width, requiredWidth: requiredWidth)
-                : 1
+            let system = session.input.layout.system
+            let scale = sceneGeometry.usesPortraitTouchControls
+                ? TouchControlSizing.portrait(availableWidth: width, system: system, buttonSize: touchButtonSize).scale
+                : TouchControlSizing.landscapeScale(availableWidth: width, system: system, buttonSize: touchButtonSize)
             session.recordEvent("touch-controls width=\(Int(width)) scale=\(String(format: "%.2f", scale))")
         }
         .defersSystemGestures(on: .all)
@@ -376,7 +375,7 @@ struct PlayerView: View {
                 if isUnfolded {
                     let band = TouchControlSizing.unfoldedBand(
                         layout: session.input.layout, posture: postureSource.posture,
-                        availableSize: sceneGeometry.usableBounds.size, buttonSize: touchButtonSize)
+                        availableSize: sceneGeometry.usableBounds.size, buttonSize: touchButtonSize, reach: touchButtonReach)
                     TouchControls(input: session.input, availableWidth: sceneGeometry.usableBounds.width,
                                   buttonSize: touchButtonSize, reach: touchButtonReach,
                                   band: band, touchReset: session.touchReset)
@@ -419,7 +418,7 @@ struct PlayerView: View {
                 let band = TouchControlSizing.halfFoldedBand(
                     layout: session.input.layout,
                     availableSize: CGSize(width: metrics.totalSize.width, height: controlsHeight),
-                    buttonSize: touchButtonSize)
+                    buttonSize: touchButtonSize, reach: touchButtonReach)
                 VStack(spacing: 0) {
                     halfFoldQuickStrip
                         .frame(height: quickStripHeight)

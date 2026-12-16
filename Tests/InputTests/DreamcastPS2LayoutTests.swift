@@ -93,9 +93,9 @@ final class DreamcastPS2LayoutTests: XCTestCase {
     }
 
     func testDreamcastTouchControlsFitA402PointPhone() {
-        let required = TouchControlSizing.requiredPortraitWidth(system: .dreamcast)
-        let scale = TouchControlSizing.portraitScale(availableWidth: 402, requiredWidth: required)
-        XCTAssertGreaterThanOrEqual(scale, 1)
-        XCTAssertLessThanOrEqual(required * scale, 402 - 24 + 0.001)
+        let sizing = TouchControlSizing.portrait(availableWidth: 402, system: .dreamcast, buttonSize: .medium)
+        let required = TouchControlSizing.requiredPortraitWidth(system: .dreamcast, faceMultiplier: sizing.faceMultiplier)
+        XCTAssertGreaterThanOrEqual(sizing.scale, 1)
+        XCTAssertLessThanOrEqual(required * sizing.scale + 2 * TouchControlSizing.Portrait.horizontalInset, 402.001)
     }
 }
