@@ -207,12 +207,14 @@ enum TouchControlSizing {
                                   cButtonMultiplier: multiplier(preferences.faceScale, growth: growth))
         }
         let naturalGap = result.groupGap * preferences.spacing
-        let spacing = preferences.spacing <= 1 ? preferences.spacing : 1 + (preferences.spacing - 1) * fractionThatFits {
-            width(gap: 0, growth: 0, spacing: 1 + (preferences.spacing - 1) * $0) <= widthBudget
-        }
-        let spareWidth = max(0, widthBudget - width(gap: 0, growth: 0, spacing: spacing)) * scale
+        let baseSpacing = min(1, preferences.spacing)
+        let spareWidth = max(0, widthBudget - width(gap: 0, growth: 0, spacing: baseSpacing)) * scale
         let reservedInset = preferences.reach == .natural ? min(24, spareWidth / 2) * preferences.extraInset : 0
         let innerBudget = widthBudget - 2 * reservedInset / scale
+        let extraSpacing = preferences.spacing - baseSpacing
+        let spacing = baseSpacing + extraSpacing * fractionThatFits {
+            width(gap: 0, growth: 0, spacing: baseSpacing + extraSpacing * $0) <= innerBudget
+        }
         let hasSeparateFaceRow = system.controlFamily == .n64
         let growth = fractionThatFits {
             width(gap: 0, growth: $0, spacing: spacing, faceGrowth: hasSeparateFaceRow ? 0 : nil) <= innerBudget

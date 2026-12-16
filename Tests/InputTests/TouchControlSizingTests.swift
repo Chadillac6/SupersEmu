@@ -17,6 +17,32 @@ final class TouchControlSizingTests: XCTestCase {
         ) * custom.scale + 8, 390.001)
     }
 
+    func testN64PortraitInwardPositionMovesAtMaximumSpacing() {
+        var profile = TouchControllerPreferences()
+        profile.spacing = 1.8
+        let withoutTravel = TouchControlSizing.portrait(availableWidth: 390, system: .n64, preferences: profile)
+        XCTAssertGreaterThan(withoutTravel.spacingMultiplier, 1)
+        var previousInset: CGFloat = 0
+        var previousSpacing = withoutTravel.spacingMultiplier
+        for travel in [0.05, 0.5, 1] {
+            profile.extraInset = travel
+            let custom = TouchControlSizing.portrait(availableWidth: 390, system: .n64, preferences: profile)
+            let inset = custom.reachInset ?? 0
+            XCTAssertGreaterThan(inset, previousInset)
+            XCTAssertLessThan(custom.spacingMultiplier, previousSpacing)
+            XCTAssertGreaterThanOrEqual(custom.spacingMultiplier, 1)
+            XCTAssertEqual(custom.faceButtonSize, withoutTravel.faceButtonSize)
+            XCTAssertEqual(custom.directionScale, withoutTravel.directionScale)
+            XCTAssertEqual(custom.utilityScale, withoutTravel.utilityScale)
+            XCTAssertLessThanOrEqual(TouchControlSizing.requiredPortraitWidth(
+                system: .n64, faceMultiplier: custom.faceMultiplier, groupGap: custom.groupGap,
+                spacing: custom.spacingMultiplier, cButtonMultiplier: custom.cButtonMultiplier
+            ) * custom.scale + 8 + 2 * inset, 390.001)
+            previousInset = inset
+            previousSpacing = custom.spacingMultiplier
+        }
+    }
+
     func testCompactPortraitDirectionSizeKeepsSNESFaceButtonsUnchanged() {
         var profile = TouchControllerPreferences()
         let baseline = TouchControlSizing.portrait(availableWidth: 440, system: .snes, preferences: profile)
