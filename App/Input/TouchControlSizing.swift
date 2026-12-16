@@ -61,6 +61,7 @@ enum TouchControlSizing {
 
         static let horizontalInset: CGFloat = 8
         static let verticalInset: CGFloat = 8
+        static let naturalReachTravel: CGFloat = 12
         static let gap: CGFloat = 3.5
         static let groupGap: CGFloat = 8
         static let maximumScale: CGFloat = 1.51
@@ -97,7 +98,11 @@ enum TouchControlSizing {
                              maximumHeight: CGFloat, buttonSize: TouchButtonSize,
                              reach: TouchButtonReach, preferences: TouchControllerPreferences,
                              usesPortraitDpad: Bool = false) -> UnfoldedBand {
-        let widthBudget = max(0, availableWidth - 2 * UnfoldedBand.horizontalInset)
+        let outerWidthBudget = max(0, availableWidth - 2 * UnfoldedBand.horizontalInset)
+        let reservedInset = reach == .natural
+            ? min(UnfoldedBand.naturalReachTravel, outerWidthBudget / 4) * preferences.extraInset
+            : 0
+        let widthBudget = outerWidthBudget - 2 * reservedInset
         let heightBudget = max(0, maximumHeight - 2 * UnfoldedBand.verticalInset)
         let naturalGap = UnfoldedBand.groupGap * preferences.spacing
         let gap = UnfoldedBand.gap * preferences.spacing
@@ -120,7 +125,7 @@ enum TouchControlSizing {
                      height: content.height * scale + 2 * UnfoldedBand.verticalInset)
             : .zero
         let fraction = reach == .inward ? 1 : preferences.extraInset
-        let reachInset = scale > 0 ? max(0, (availableWidth - size.width) / 2) * fraction : 0
+        let reachInset = scale > 0 ? max(reservedInset, (availableWidth - size.width) / 2 * fraction) : 0
         return UnfoldedBand(scale: scale, size: size, groups: groups, arrangesGroupsHorizontally: wide,
                             faceMultiplier: faceMultiplier, groupGap: groupGap, reachInset: reachInset, gap: gap,
                             usesPortraitDpad: usesPortraitDpad)

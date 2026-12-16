@@ -21,6 +21,20 @@ final class TouchControlSizingTests: XCTestCase {
         }
     }
 
+    func testInwardPositionProvidesTravelOnWidthLimitedCompactSNESDeck() {
+        let size = CGSize(width: 320, height: 800)
+        var profile = TouchControllerPreferences()
+        var previousInset: CGFloat = 0
+        for position in [0.05, 0.5, 1] {
+            profile.extraInset = position
+            let band = TouchControlSizing.compactCustomBand(layout: .forSystem(.snes), availableSize: size,
+                                                            portrait: true, preferences: profile)
+            XCTAssertGreaterThan(band.reachInset, previousInset)
+            XCTAssertLessThanOrEqual(band.size.width + 2 * band.reachInset, size.width + 0.001)
+            previousInset = band.reachInset
+        }
+    }
+
     func testCustomBandsFitAndApplyIndependentSizesSpacingAndReach() {
         var preferences = TouchControllerPreferences()
         preferences.faceScale = 1.35
