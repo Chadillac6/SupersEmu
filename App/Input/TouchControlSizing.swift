@@ -1,7 +1,7 @@
 import Foundation
 import SupersEmuKit
 
-enum TouchButtonSize: String, CaseIterable {
+enum TouchButtonSize: String, Codable, CaseIterable {
     static let settingKey = "touchButtonSize"
 
     case small, medium, large
@@ -23,7 +23,7 @@ enum TouchButtonSize: String, CaseIterable {
     }
 }
 
-enum TouchButtonReach: String, CaseIterable {
+enum TouchButtonReach: String, Codable, CaseIterable {
     static let settingKey = "touchButtonReach"
 
     case natural, inward
@@ -43,6 +43,7 @@ enum TouchControlSizing {
         let faceMultiplier: CGFloat
         let groupGap: CGFloat
         static let horizontalInset: CGFloat = 4
+        static let dpadDiameter: CGFloat = 156
     }
 
     private static let portraitGroupGap: CGFloat = 3
@@ -55,60 +56,90 @@ enum TouchControlSizing {
         let faceMultiplier: CGFloat
         let groupGap: CGFloat
         let reachInset: CGFloat
+        let gap: CGFloat
+        let usesPortraitDpad: Bool
 
         static let horizontalInset: CGFloat = 8
         static let verticalInset: CGFloat = 8
+        static let naturalReachTravel: CGFloat = 12
         static let gap: CGFloat = 3.5
         static let groupGap: CGFloat = 8
         static let maximumScale: CGFloat = 1.51
     }
 
     static func unfoldedBand(layout: ConsoleLayout, posture: ScenePosture, availableSize: CGSize,
-                             buttonSize: TouchButtonSize = .medium, reach: TouchButtonReach = .natural) -> UnfoldedBand {
+                             buttonSize: TouchButtonSize = .medium, reach: TouchButtonReach = .natural,
+                             preferences: TouchControllerPreferences = .init()) -> UnfoldedBand {
         let wide = posture == .unfoldedHorizontal
         let maximumHeight = min(wide ? 280 : 320, availableSize.height * (wide ? 0.40 : 0.32))
         return band(groups: layout.unfoldedTouchClusters, wide: wide, availableWidth: availableSize.width,
-                    maximumHeight: maximumHeight, buttonSize: buttonSize, reach: reach)
+                    maximumHeight: maximumHeight, buttonSize: buttonSize, reach: reach, preferences: preferences)
     }
 
     /// Sizes touch controls to fit inside the lower deck of a half-folded iPhone Duo display.
     static func halfFoldedBand(layout: ConsoleLayout, availableSize: CGSize,
-                               buttonSize: TouchButtonSize = .medium, reach: TouchButtonReach = .natural) -> UnfoldedBand {
+                               buttonSize: TouchButtonSize = .medium, reach: TouchButtonReach = .natural,
+                               preferences: TouchControllerPreferences = .init()) -> UnfoldedBand {
         let wide = availableSize.width >= 700 && availableSize.height < 210
         return band(groups: layout.unfoldedTouchClusters, wide: wide, availableWidth: availableSize.width,
-                    maximumHeight: min(320, availableSize.height), buttonSize: buttonSize, reach: reach)
+                    maximumHeight: min(320, availableSize.height), buttonSize: buttonSize, reach: reach,
+                    preferences: preferences)
+    }
+
+    static func compactCustomBand(layout: ConsoleLayout, availableSize: CGSize, portrait: Bool,
+                                  preferences: TouchControllerPreferences) -> UnfoldedBand {
+        let height = min(portrait ? 245 : 175, availableSize.height * (portrait ? 0.34 : 0.44))
+        return band(groups: layout.unfoldedTouchClusters, wide: !portrait, availableWidth: availableSize.width,
+                    maximumHeight: height, buttonSize: preferences.size, reach: preferences.reach,
+                    preferences: preferences, usesPortraitDpad: portrait)
     }
 
     private static func band(groups: [[UnfoldedTouchCluster]], wide: Bool, availableWidth: CGFloat,
                              maximumHeight: CGFloat, buttonSize: TouchButtonSize,
-                             reach: TouchButtonReach) -> UnfoldedBand {
-        let widthBudget = max(0, availableWidth - 2 * UnfoldedBand.horizontalInset)
+                             reach: TouchButtonReach, preferences: TouchControllerPreferences,
+                             usesPortraitDpad: Bool = false) -> UnfoldedBand {
+        let outerWidthBudget = max(0, availableWidth - 2 * UnfoldedBand.horizontalInset)
+        let reservedInset = reach == .natural
+            ? min(UnfoldedBand.naturalReachTravel, outerWidthBudget / 4) * preferences.extraInset
+            : 0
+        let widthBudget = outerWidthBudget - 2 * reservedInset
         let heightBudget = max(0, maximumHeight - 2 * UnfoldedBand.verticalInset)
-        let naturalGap = UnfoldedBand.groupGap
-        let medium = bandContentSize(groups: groups, wide: wide, faceMultiplier: 1, groupGap: naturalGap)
+        let naturalGap = UnfoldedBand.groupGap * preferences.spacing
+        let gap = UnfoldedBand.gap * preferences.spacing
+        func contentSize(faceMultiplier: CGFloat, groupGap: CGFloat) -> CGSize {
+            bandContentSize(groups: groups, wide: wide, faceMultiplier: faceMultiplier, groupGap: groupGap,
+                            gap: gap, preferences: preferences, usesPortraitDpad: usesPortraitDpad)
+        }
+        let medium = contentSize(faceMultiplier: 1, groupGap: naturalGap)
         let scale = medium.width > 0 && medium.height > 0
             ? min(UnfoldedBand.maximumScale * buttonSize.deckGrowth, widthBudget / medium.width, heightBudget / medium.height)
             : 0
         let faceMultiplier = fittedFaceMultiplier(buttonSize.multiplier) { multiplier in
-            let content = bandContentSize(groups: groups, wide: wide, faceMultiplier: multiplier, groupGap: naturalGap)
+            let content = contentSize(faceMultiplier: multiplier, groupGap: naturalGap)
             return content.width * scale <= widthBudget + 0.0001 && content.height * scale <= heightBudget + 0.0001
         }
         let groupGap = reach.groupGap(naturalGap)
-        let content = bandContentSize(groups: groups, wide: wide, faceMultiplier: faceMultiplier, groupGap: groupGap)
+        let content = contentSize(faceMultiplier: faceMultiplier, groupGap: groupGap)
         let size = scale > 0
             ? CGSize(width: content.width * scale + 2 * UnfoldedBand.horizontalInset,
                      height: content.height * scale + 2 * UnfoldedBand.verticalInset)
             : .zero
-        let reachInset = scale > 0 && reach == .inward ? max(0, (availableWidth - size.width) / 2) : 0
+        let fraction = reach == .inward ? 1 : preferences.extraInset
+        let reachInset = scale > 0 ? max(reservedInset, (availableWidth - size.width) / 2 * fraction) : 0
         return UnfoldedBand(scale: scale, size: size, groups: groups, arrangesGroupsHorizontally: wide,
-                            faceMultiplier: faceMultiplier, groupGap: groupGap, reachInset: reachInset)
+                            faceMultiplier: faceMultiplier, groupGap: groupGap, reachInset: reachInset, gap: gap,
+                            usesPortraitDpad: usesPortraitDpad)
     }
 
     private static func bandContentSize(groups: [[UnfoldedTouchCluster]], wide: Bool,
-                                        faceMultiplier: CGFloat, groupGap: CGFloat) -> CGSize {
+                                        faceMultiplier: CGFloat, groupGap: CGFloat, gap: CGFloat,
+                                        preferences: TouchControllerPreferences, usesPortraitDpad: Bool) -> CGSize {
         let groupSizes = groups.map { group in
-            let sizes = group.map { unfoldedClusterSize($0, faceMultiplier: faceMultiplier) }
-            let gaps = CGFloat(sizes.count - 1) * UnfoldedBand.gap
+            let sizes = group.map {
+                unfoldedClusterSize($0, faceMultiplier: faceMultiplier, gap: gap, preferences: preferences,
+                                    usesPortraitDpad: usesPortraitDpad)
+            }
+            let gaps = CGFloat(sizes.count - 1) * gap
             return wide
                 ? CGSize(width: sizes.reduce(gaps) { $0 + $1.width }, height: sizes.map(\.height).max() ?? 0)
                 : CGSize(width: sizes.map(\.width).max() ?? 0, height: sizes.reduce(gaps) { $0 + $1.height })
@@ -117,25 +148,31 @@ enum TouchControlSizing {
         return CGSize(width: width, height: groupSizes.map(\.height).max() ?? 0)
     }
 
-    static func unfoldedControlSize(in cluster: UnfoldedTouchCluster, faceMultiplier: CGFloat = 1) -> CGSize {
-        switch cluster {
-        case .dpad: CGSize(width: 96, height: 96)
-        case .stick: CGSize(width: 72, height: 72)
-        case .cButtons: CGSize(width: 32, height: 32)
-        case .pills: CGSize(width: 46, height: 27)
-        case .buttons, .diamond: CGSize(width: 42 * faceMultiplier, height: 42 * faceMultiplier)
+    static func unfoldedControlSize(in cluster: UnfoldedTouchCluster, faceMultiplier: CGFloat = 1,
+                                    preferences: TouchControllerPreferences = .init(),
+                                    usesPortraitDpad: Bool = false) -> CGSize {
+        let dpadDiameter = usesPortraitDpad ? Portrait.dpadDiameter : 96
+        let (width, height, scale): (CGFloat, CGFloat, CGFloat) = switch cluster {
+        case .dpad: (dpadDiameter, dpadDiameter, preferences.directionScale)
+        case .stick: (72, 72, preferences.directionScale)
+        case .cButtons: (32, 32, preferences.faceScale)
+        case .pills: (46, 27, preferences.utilityScale)
+        case .buttons, .diamond: (42, 42, faceMultiplier * preferences.faceScale)
         }
+        return CGSize(width: width * scale, height: height * scale)
     }
 
-    private static func unfoldedClusterSize(_ cluster: UnfoldedTouchCluster, faceMultiplier: CGFloat) -> CGSize {
-        let control = unfoldedControlSize(in: cluster, faceMultiplier: faceMultiplier)
+    private static func unfoldedClusterSize(_ cluster: UnfoldedTouchCluster, faceMultiplier: CGFloat, gap: CGFloat,
+                                            preferences: TouchControllerPreferences, usesPortraitDpad: Bool) -> CGSize {
+        let control = unfoldedControlSize(in: cluster, faceMultiplier: faceMultiplier, preferences: preferences,
+                                          usesPortraitDpad: usesPortraitDpad)
         switch cluster {
         case .dpad, .stick: return control
         default:
             let rows = cluster.rows
             let columns = rows.map(\.count).max() ?? 0
-            return CGSize(width: CGFloat(columns) * control.width + CGFloat(columns - 1) * UnfoldedBand.gap,
-                          height: CGFloat(rows.count) * control.height + CGFloat(rows.count - 1) * UnfoldedBand.gap)
+            return CGSize(width: CGFloat(columns) * control.width + CGFloat(columns - 1) * gap,
+                          height: CGFloat(rows.count) * control.height + CGFloat(rows.count - 1) * gap)
         }
     }
 
@@ -177,7 +214,7 @@ enum TouchControlSizing {
 
     static func requiredPortraitWidth(system: SystemID, faceMultiplier: CGFloat = 1,
                                       groupGap gap: CGFloat = portraitGroupGap) -> CGFloat {
-        let dpad: CGFloat = 156
+        let dpad = Portrait.dpadDiameter
         let pill: CGFloat = 64
         let button = 62 * faceMultiplier
         switch system.controlFamily {

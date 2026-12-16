@@ -1,6 +1,60 @@
 import XCTest
 
 final class TouchZonesTests: XCTestCase {
+    func testCrossArmCornerOnlySendsTheDrawnDirection() {
+        var zone = TouchZone(id: "DPad", frame: CGRect(x: 0, y: 0, width: 90, height: 90),
+                             kind: .dpad, dpadStyle: .cross)
+        XCTAssertEqual(TouchZones.controls(at: CGPoint(x: 59, y: 29), zones: [zone]), ["Up"])
+        XCTAssertEqual(TouchZones.controls(at: CGPoint(x: 61, y: 32), zones: [zone]), ["Right"])
+        XCTAssertEqual(TouchZones.controls(at: CGPoint(x: 61, y: 29), zones: [zone]), ["Up", "Right"])
+        XCTAssertEqual(TouchZones.controls(at: CGPoint(x: 45, y: 45), zones: [zone]), [])
+        XCTAssertEqual(TouchZones.controls(at: CGPoint(x: 16, y: 59), zones: [zone]), ["Left"])
+        XCTAssertEqual(TouchZones.controls(at: CGPoint(x: 30, y: 61), zones: [zone]), ["Down"])
+        zone.deadzone = 0.45
+        XCTAssertEqual(TouchZones.controls(at: CGPoint(x: 45, y: 28), zones: [zone]), [])
+    }
+
+    func testCrossCornersAllowOneThumbDiagonalsOutsideTheArms() {
+        let cross = TouchZone(id: "DPad", frame: CGRect(x: 0, y: 0, width: 90, height: 90),
+                              kind: .dpad, dpadStyle: .cross)
+        let cases: [(CGPoint, Set<String>)] = [
+            (CGPoint(x: 89, y: 1), ["Up", "Right"]),
+            (CGPoint(x: 1, y: 1), ["Up", "Left"]),
+            (CGPoint(x: 1, y: 89), ["Down", "Left"]),
+            (CGPoint(x: 89, y: 89), ["Down", "Right"]),
+            (CGPoint(x: 89, y: 29), ["Right"]),
+        ]
+        for (point, expected) in cases {
+            XCTAssertEqual(TouchZones.controls(at: point, zones: [cross]), expected)
+        }
+    }
+
+    func testCrossSquareOwnsTouchesNearAnotherButton() {
+        let cross = TouchZone(id: "DPad", frame: CGRect(x: 0, y: 0, width: 90, height: 90),
+                              kind: .dpad, dpadStyle: .cross)
+        let shoulder = TouchZone(id: "R", frame: CGRect(x: 93, y: 13, width: 40, height: 18), kind: .button)
+        XCTAssertEqual(TouchZones.controls(at: CGPoint(x: 88, y: 18), zones: [cross, shoulder]), ["Up", "Right"])
+        XCTAssertEqual(TouchZones.controls(at: CGPoint(x: 92, y: 18), zones: [cross, shoulder]), ["R"])
+
+        let overlapping = TouchZone(id: "R", frame: CGRect(x: 45, y: 45, width: 10, height: 10), kind: .button)
+        XCTAssertEqual(TouchZones.controls(at: CGPoint(x: 47, y: 47), zones: [cross, overlapping]), [])
+    }
+
+    func testCrossDeadZoneSliderChangesNearCenterThresholdBelowOneThird() {
+        var cross = TouchZone(id: "DPad", frame: CGRect(x: 0, y: 0, width: 90, height: 90),
+                              kind: .dpad, dpadStyle: .cross)
+        let nearCenter = CGPoint(x: 50, y: 45)
+        let fartherFromCenter = CGPoint(x: 57, y: 45)
+        cross.deadzone = 0
+        XCTAssertEqual(TouchZones.controls(at: CGPoint(x: 45, y: 45), zones: [cross]), [])
+        XCTAssertEqual(TouchZones.controls(at: nearCenter, zones: [cross]), ["Right"])
+        cross.deadzone = 0.15
+        XCTAssertEqual(TouchZones.controls(at: nearCenter, zones: [cross]), [])
+        XCTAssertEqual(TouchZones.controls(at: fartherFromCenter, zones: [cross]), ["Right"])
+        cross.deadzone = 0.33
+        XCTAssertEqual(TouchZones.controls(at: fartherFromCenter, zones: [cross]), [])
+    }
+
     func testTouchZoneEqualityIncludesIdentityAndFrame() {
         let zone = TouchZone(id: "A", frame: CGRect(x: 10, y: 20, width: 40, height: 40), kind: .button)
 
@@ -34,6 +88,15 @@ final class TouchZonesTests: XCTestCase {
         let pill = TouchZone(id: "Select", frame: CGRect(x: 100, y: 40, width: 40, height: 20), kind: .button)
 
         XCTAssertEqual(TouchZones.controls(at: CGPoint(x: 100, y: 50), zones: [dpad, pill]), ["Select"])
+    }
+
+    func testAdjustableDeadZoneChangesDirectionThreshold() {
+        var dpad = TouchZone(id: "DPad", frame: CGRect(x: 0, y: 0, width: 100, height: 100), kind: .dpad)
+        let nearCenter = CGPoint(x: 60, y: 50)
+        XCTAssertEqual(TouchZones.controls(at: nearCenter, zones: [dpad]), ["Right"])
+        dpad.deadzone = 0.35
+        XCTAssertTrue(TouchZones.controls(at: nearCenter, zones: [dpad]).isEmpty)
+        XCTAssertEqual(TouchZones.controls(at: CGPoint(x: 70, y: 50), zones: [dpad]), ["Right"])
     }
 
     func testDPadExtendedRingWinsOverInflatedButtonFrame() {

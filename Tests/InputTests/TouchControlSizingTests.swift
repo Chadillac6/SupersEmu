@@ -2,6 +2,75 @@ import XCTest
 import SupersEmuKit
 
 final class TouchControlSizingTests: XCTestCase {
+    func testIncreasingDirectionSizeDoesNotShrinkCompactSNESDpad() {
+        for width: CGFloat in [320, 402, 440] {
+            let size = CGSize(width: width, height: 800)
+            var profile = TouchControllerPreferences()
+            var previous = TouchControlSizing.Portrait.dpadDiameter
+                * TouchControlSizing.portrait(availableWidth: width, system: .snes, buttonSize: profile.size).scale
+            for multiplier in [1.05, 1.25, 1.45] {
+                profile.directionScale = multiplier
+                let band = TouchControlSizing.compactCustomBand(layout: .forSystem(.snes), availableSize: size,
+                                                                portrait: true, preferences: profile)
+                let diameter = TouchControlSizing.unfoldedControlSize(in: .dpad, preferences: profile,
+                                                                    usesPortraitDpad: band.usesPortraitDpad).width * band.scale
+                XCTAssertGreaterThan(diameter, previous, "Width \(width), multiplier \(multiplier)")
+                XCTAssertLessThanOrEqual(band.size.width, width + 0.001)
+                previous = diameter
+            }
+        }
+    }
+
+    func testInwardPositionProvidesTravelOnWidthLimitedCompactSNESDeck() {
+        let size = CGSize(width: 320, height: 800)
+        var profile = TouchControllerPreferences()
+        var previousInset: CGFloat = 0
+        for position in [0.05, 0.5, 1] {
+            profile.extraInset = position
+            let band = TouchControlSizing.compactCustomBand(layout: .forSystem(.snes), availableSize: size,
+                                                            portrait: true, preferences: profile)
+            XCTAssertGreaterThan(band.reachInset, previousInset)
+            XCTAssertLessThanOrEqual(band.size.width + 2 * band.reachInset, size.width + 0.001)
+            previousInset = band.reachInset
+        }
+    }
+
+    func testCustomBandsFitAndApplyIndependentSizesSpacingAndReach() {
+        var preferences = TouchControllerPreferences()
+        preferences.faceScale = 1.35
+        preferences.directionScale = 0.8
+        preferences.utilityScale = 1.25
+        preferences.spacing = 1.8
+        preferences.extraInset = 0.5
+        let duo = CGSize(width: 744, height: 1040)
+        let snes = ConsoleLayout.forSystem(.snes)
+        let band = TouchControlSizing.unfoldedBand(layout: snes, posture: .unfoldedVertical, availableSize: duo,
+                                                  preferences: preferences)
+        XCTAssertEqual(TouchControlSizing.unfoldedControlSize(in: .dpad, preferences: preferences).width,
+                       96 * 0.8, accuracy: 0.001)
+        XCTAssertEqual(TouchControlSizing.unfoldedControlSize(in: .buttons([["A"]]), preferences: preferences).width,
+                       42 * 1.35, accuracy: 0.001)
+        XCTAssertEqual(TouchControlSizing.unfoldedControlSize(in: .pills([["Start"]]), preferences: preferences).height,
+                       27 * 1.25, accuracy: 0.001)
+        XCTAssertEqual(band.gap, TouchControlSizing.UnfoldedBand.gap * 1.8, accuracy: 0.001)
+        XCTAssertEqual(band.reachInset, (duo.width - band.size.width) / 4, accuracy: 0.001)
+
+        for system in ConsoleLayout.systems(on: .iOS) {
+            let layout = ConsoleLayout.forSystem(system)
+            let deck = CGSize(width: 744, height: 180)
+            let half = TouchControlSizing.halfFoldedBand(layout: layout, availableSize: deck, preferences: preferences)
+            XCTAssertLessThanOrEqual(half.size.height, deck.height + 0.001)
+            XCTAssertLessThanOrEqual(half.size.width + 2 * half.reachInset, deck.width + 0.001)
+            for (size, portrait) in [(CGSize(width: 320, height: 640), true), (CGSize(width: 640, height: 320), false)] {
+                let compact = TouchControlSizing.compactCustomBand(layout: layout, availableSize: size,
+                                                                   portrait: portrait, preferences: preferences)
+                XCTAssertGreaterThan(compact.scale, 0)
+                XCTAssertLessThanOrEqual(compact.size.height, size.height * (portrait ? 0.34 : 0.44) + 0.001)
+                XCTAssertLessThanOrEqual(compact.size.width + 2 * compact.reachInset, size.width + 0.001)
+            }
+        }
+    }
+
     func testEveryIOSConsoleFitsUnfoldedBandsAndRetainsAllControls() {
         let cases: [(ScenePosture, CGSize, CGFloat)] = [
             (.unfoldedVertical, CGSize(width: 320, height: 630), 0.32),

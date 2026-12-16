@@ -14,8 +14,7 @@ private final class TouchPadModel {
 @MainActor
 struct TouchControls: View {
     let input: GameInput
-    let buttonSize: TouchButtonSize
-    let reach: TouchButtonReach
+    let preferences: TouchControllerPreferences
     let band: TouchControlSizing.UnfoldedBand?
     let touchReset: Int
     private let portrait: TouchControlSizing.Portrait
@@ -25,21 +24,23 @@ struct TouchControls: View {
     @State private var frames: [String: CGRect] = [:]
 
     private static let coordinateSpace = "touch-controls"
+    private var buttonSize: TouchButtonSize { preferences.size }
+    private var reach: TouchButtonReach { preferences.reach }
+    private var theme: TouchControllerTheme { preferences.theme.resolved(for: input.layout.system) }
     private var isCompactPortrait: Bool {
         sceneGeometry.usesPortraitTouchControls
     }
 
-    init(input: GameInput, availableWidth: CGFloat, buttonSize: TouchButtonSize, reach: TouchButtonReach,
+    init(input: GameInput, availableWidth: CGFloat, preferences: TouchControllerPreferences,
          band: TouchControlSizing.UnfoldedBand? = nil, touchReset: Int) {
         self.input = input
-        self.buttonSize = buttonSize
-        self.reach = reach
+        self.preferences = preferences
         self.band = band
         self.touchReset = touchReset
         portrait = TouchControlSizing.portrait(availableWidth: availableWidth, system: input.layout.system,
-                                             buttonSize: buttonSize)
+                                             buttonSize: preferences.size)
         landscapeScale = TouchControlSizing.landscapeScale(availableWidth: availableWidth, system: input.layout.system,
-                                                           buttonSize: buttonSize)
+                                                           buttonSize: preferences.size)
     }
 
     var body: some View {
@@ -63,27 +64,27 @@ struct TouchControls: View {
             }
         }
         .frame(maxWidth: .infinity)
+        .opacity(preferences.opacity)
         .coordinateSpace(name: Self.coordinateSpace)
         .overlay {
             GeometryReader { geometry in
                 TouchPadSurface(input: input, model: model, zones: touchZones, frame: geometry.frame(in: .global),
-                                touchReset: touchReset)
+                                touchReset: touchReset, haptics: preferences.haptics)
             }
         }
         .onPreferenceChange(TouchZoneFramesKey.self) { frames = $0 }
     }
 
     private func unfoldedLayout(_ band: TouchControlSizing.UnfoldedBand) -> some View {
-        typealias Band = TouchControlSizing.UnfoldedBand
         return HStack(spacing: 0) {
             ForEach(band.groups.indices, id: \.self) { index in
                 if index > 0 { Spacer(minLength: band.groupGap * band.scale) }
                 let layout = band.arrangesGroupsHorizontally
-                    ? AnyLayout(HStackLayout(spacing: Band.gap * band.scale))
-                    : AnyLayout(VStackLayout(spacing: Band.gap * band.scale))
+                    ? AnyLayout(HStackLayout(spacing: band.gap * band.scale))
+                    : AnyLayout(VStackLayout(spacing: band.gap * band.scale))
                 layout {
                     ForEach(band.groups[index].indices, id: \.self) { cluster in
-                        unfoldedCluster(band.groups[index][cluster], scale: band.scale, faceMultiplier: band.faceMultiplier)
+                        unfoldedCluster(band.groups[index][cluster], band: band)
                     }
                 }
                 .fixedSize()
@@ -92,12 +93,14 @@ struct TouchControls: View {
     }
 
     @ViewBuilder
-    private func unfoldedCluster(_ cluster: UnfoldedTouchCluster, scale: CGFloat, faceMultiplier: CGFloat) -> some View {
-        let size = TouchControlSizing.unfoldedControlSize(in: cluster, faceMultiplier: faceMultiplier)
-        let gap = TouchControlSizing.UnfoldedBand.gap * scale
+    private func unfoldedCluster(_ cluster: UnfoldedTouchCluster, band: TouchControlSizing.UnfoldedBand) -> some View {
+        let scale = band.scale
+        let size = TouchControlSizing.unfoldedControlSize(in: cluster, faceMultiplier: band.faceMultiplier,
+                                                        preferences: preferences, usesPortraitDpad: band.usesPortraitDpad)
+        let gap = band.gap * scale
         switch cluster {
         case .dpad:
-            portraitDpad(scale: size.width * scale / 156)
+            portraitDpad(scale: size.width * scale / TouchControlSizing.Portrait.dpadDiameter)
         case .stick:
             analogStick(radius: size.width * scale / 2, containsThumb: true)
         default:
@@ -135,7 +138,9 @@ struct TouchControls: View {
             case "Stick": kind = .stick
             default: kind = .button
             }
-            return TouchZone(id: id, frame: frame, kind: kind)
+            return TouchZone(id: id, frame: frame, kind: kind,
+                             deadzone: kind == .dpad ? preferences.deadzone : 0.18,
+                             dpadStyle: kind == .dpad ? preferences.dpadStyle : .buttons)
         }
     }
 
@@ -380,28 +385,61 @@ struct TouchControls: View {
         }
     }
 
+    @ViewBuilder
     private func portraitDpad(scale: CGFloat) -> some View {
-        let diameter = 156 * scale
+        let diameter = TouchControlSizing.Portrait.dpadDiameter * scale
         let button = 56 * scale
-        return ZStack {
-            Circle().fill(.white.opacity(0.08)).frame(width: diameter, height: diameter)
-            pad("Up", label: "▲", size: button).position(x: diameter / 2, y: button / 2 + 2 * scale)
-            pad("Down", label: "▼", size: button).position(x: diameter / 2, y: diameter - button / 2 - 2 * scale)
-            pad("Left", label: "◀", size: button).position(x: button / 2 + 2 * scale, y: diameter / 2)
-            pad("Right", label: "▶", size: button).position(x: diameter - button / 2 - 2 * scale, y: diameter / 2)
+        if preferences.dpadStyle == .cross {
+            crossDpad(width: diameter, height: diameter)
+        } else {
+            ZStack {
+                Circle().fill(.white.opacity(0.08)).frame(width: diameter, height: diameter)
+                pad("Up", label: "▲", size: button).position(x: diameter / 2, y: button / 2 + 2 * scale)
+                pad("Down", label: "▼", size: button).position(x: diameter / 2, y: diameter - button / 2 - 2 * scale)
+                pad("Left", label: "◀", size: button).position(x: button / 2 + 2 * scale, y: diameter / 2)
+                pad("Right", label: "▶", size: button).position(x: diameter - button / 2 - 2 * scale, y: diameter / 2)
+            }
+            .frame(width: diameter, height: diameter)
+            .background(zoneFrame("DPad"))
         }
-        .frame(width: diameter, height: diameter)
-        .background(zoneFrame("DPad"))
     }
 
+    @ViewBuilder
     private func legacyDpad(size: CGFloat = 44) -> some View {
         let size = size * landscapeScale
-        return VStack(spacing: 2) {
-            pad("Up", label: "▲", size: size)
-            HStack(spacing: size * 0.68) { pad("Left", label: "◀", size: size); pad("Right", label: "▶", size: size) }
-            pad("Down", label: "▼", size: size)
+        if preferences.dpadStyle == .cross {
+            crossDpad(width: size * 2.68, height: size * 3 + 4)
+        } else {
+            VStack(spacing: 2) {
+                pad("Up", label: "▲", size: size)
+                HStack(spacing: size * 0.68) { pad("Left", label: "◀", size: size); pad("Right", label: "▶", size: size) }
+                pad("Down", label: "▼", size: size)
+            }
+            .background(zoneFrame("DPad"))
+        }
+    }
+
+    private func crossDpad(width: CGFloat, height: CGFloat) -> some View {
+        let side = min(width, height) / 3
+        return VStack(spacing: 0) {
+            crossArm("Up", label: "▲", size: side)
+            HStack(spacing: 0) {
+                crossArm("Left", label: "◀", size: side)
+                buttonFill("DPad").frame(width: side, height: side)
+                crossArm("Right", label: "▶", size: side)
+            }
+            crossArm("Down", label: "▼", size: side)
         }
         .background(zoneFrame("DPad"))
+        .frame(width: width, height: height)
+    }
+
+    private func crossArm(_ id: String, label: String, size: CGFloat) -> some View {
+        Rectangle().fill(buttonFill(id))
+            .frame(width: size, height: size)
+            .overlay(Rectangle().strokeBorder(buttonOutline(id), lineWidth: 2).opacity(isHighlighted(id) ? 1 : 0))
+            .overlay(Text(label).font(.caption.bold()).foregroundStyle(buttonInk(id)))
+            .accessibilityIdentifier("pad-\(id)")
     }
 
     private func legacyDiamond(top: String, left: String, right: String, bottom: String,
@@ -441,20 +479,45 @@ struct TouchControls: View {
             ? portrait.faceMultiplier : buttonSize.multiplier * landscapeScale))
     }
 
+    private func isHighlighted(_ id: String) -> Bool {
+        preferences.highlightsPresses && model.pressed.contains(id)
+    }
+
+    private func buttonFill(_ id: String, baseOpacity: Double = 0.18) -> Color {
+        guard let value = theme.color(for: id) else { return .white.opacity(isHighlighted(id) ? 0.45 : baseOpacity) }
+        return Color(red: Double(value >> 16) / 255, green: Double((value >> 8) & 255) / 255,
+                     blue: Double(value & 255) / 255)
+    }
+
+    private func buttonInk(_ id: String) -> Color {
+        guard let value = theme.color(for: id) else { return .primary }
+        let brightness = Double(value >> 16) * 0.299 + Double((value >> 8) & 255) * 0.587 + Double(value & 255) * 0.114
+        return brightness > 145 ? .black : .white
+    }
+
+    private func buttonOutline(_ id: String) -> Color {
+        guard theme.color(for: id) != nil else { return .clear }
+        return isHighlighted(id) ? buttonInk(id).opacity(0.85) : .white.opacity(0.22)
+    }
+
     private func pad(_ control: String, label: String? = nil, size: CGFloat = 44) -> some View {
         Circle()
-            .fill(.white.opacity(model.pressed.contains(control) ? 0.45 : 0.18))
+            .fill(buttonFill(control))
             .frame(width: size, height: size)
-            .overlay(Text(label ?? control).font(size < 40 ? .subheadline.bold() : .headline))
+            .overlay(Circle().strokeBorder(buttonOutline(control), lineWidth: isHighlighted(control) ? 3 : 1))
+            .overlay(Text(label ?? control).font(size < 40 ? .subheadline.bold() : .headline)
+                .foregroundStyle(buttonInk(control)))
             .background(zoneFrame(control))
             .accessibilityIdentifier("pad-\(control)")
     }
 
     private func pill(_ control: String, label: String? = nil, width: CGFloat? = nil, height: CGFloat? = nil) -> some View {
         Capsule()
-            .fill(.white.opacity(model.pressed.contains(control) ? 0.45 : 0.18))
+            .fill(buttonFill(control))
             .frame(width: width ?? 50 * landscapeScale, height: height ?? 28 * landscapeScale)
-            .overlay(Text(label ?? control).font(.caption.bold()).lineLimit(1).minimumScaleFactor(0.7))
+            .overlay(Capsule().strokeBorder(buttonOutline(control), lineWidth: isHighlighted(control) ? 3 : 1))
+            .overlay(Text(label ?? control).font(.caption.bold()).lineLimit(1).minimumScaleFactor(0.7)
+                .foregroundStyle(buttonInk(control)))
             .background(zoneFrame(control))
             .accessibilityIdentifier("pad-\(control)")
     }
@@ -467,8 +530,9 @@ struct TouchControls: View {
                 .fill(.white.opacity(0.12))
                 .frame(width: radius * 2, height: radius * 2)
             Circle()
-                .fill(.white.opacity(model.pressed.contains("Stick") ? 0.45 : 0.25))
+                .fill(buttonFill("Stick", baseOpacity: 0.25))
                 .frame(width: thumbRadius * 2, height: thumbRadius * 2)
+                .overlay(Circle().strokeBorder(buttonOutline("Stick"), lineWidth: isHighlighted("Stick") ? 3 : 1))
                 .offset(x: CGFloat(model.stick.x) * travel, y: -CGFloat(model.stick.y) * travel)
         }
         .frame(width: radius * 2, height: radius * 2)
@@ -507,9 +571,9 @@ private struct TouchReachLayout: Layout {
     }
 
     private func horizontalInset(proposal: ProposedViewSize, deck: LayoutSubview) -> CGFloat {
-        guard reach == .inward, let width = proposal.width, width.isFinite else { return 0 }
+        guard (bandInset != nil || reach == .inward), let width = proposal.width, width.isFinite else { return 0 }
         let minimumWidth = deck.sizeThatFits(ProposedViewSize(width: 0, height: proposal.height)).width
-        return reach.inset(availableWidth: width, minimumWidth: minimumWidth, limit: bandInset ?? limit)
+        return min(bandInset ?? limit, max(0, (width - minimumWidth) / 2))
     }
 }
 
@@ -528,15 +592,16 @@ private struct TouchPadSurface: UIViewRepresentable {
     let zones: [TouchZone]
     let frame: CGRect
     let touchReset: Int
+    let haptics: TouchHaptics
 
     func makeUIView(context: Context) -> TouchPadSurfaceView {
         let view = TouchPadSurfaceView()
-        view.configure(input: input, model: model, zones: zones, frame: frame, touchReset: touchReset)
+        view.configure(input: input, model: model, zones: zones, frame: frame, touchReset: touchReset, haptics: haptics)
         return view
     }
 
     func updateUIView(_ view: TouchPadSurfaceView, context: Context) {
-        view.configure(input: input, model: model, zones: zones, frame: frame, touchReset: touchReset)
+        view.configure(input: input, model: model, zones: zones, frame: frame, touchReset: touchReset, haptics: haptics)
     }
 
     static func dismantleUIView(_ view: TouchPadSurfaceView, coordinator: ()) {
@@ -551,7 +616,8 @@ private final class TouchPadSurfaceView: UIView {
     private var contacts = TouchContacts<ObjectIdentifier>()
     private var surfaceFrame: CGRect?
     private var touchReset = 0
-    private let feedback = UIImpactFeedbackGenerator(style: .light)
+    private var feedback: UIImpactFeedbackGenerator?
+    private var haptics: TouchHaptics?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -563,11 +629,21 @@ private final class TouchPadSurfaceView: UIView {
         fatalError("init(coder:) is not supported")
     }
 
-    func configure(input: GameInput, model: TouchPadModel, zones: [TouchZone], frame: CGRect, touchReset: Int) {
+    func configure(input: GameInput, model: TouchPadModel, zones: [TouchZone], frame: CGRect, touchReset: Int,
+                   haptics: TouchHaptics) {
         if self.input !== input || surfaceFrame != frame || self.touchReset != touchReset { cancelTouches() }
         self.touchReset = touchReset
         self.input = input
         self.model = model
+        if self.haptics != haptics {
+            self.haptics = haptics
+            feedback = switch haptics {
+            case .off: nil
+            case .light: UIImpactFeedbackGenerator(style: .light)
+            case .medium: UIImpactFeedbackGenerator(style: .medium)
+            case .strong: UIImpactFeedbackGenerator(style: .heavy)
+            }
+        }
         surfaceFrame = frame
         if contacts.updateZones(zones) { updateState() }
     }
@@ -586,7 +662,7 @@ private final class TouchPadSurfaceView: UIView {
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
-        feedback.prepare()
+        feedback?.prepare()
         for touch in touches {
             contacts.begin(ObjectIdentifier(touch), at: touch.location(in: self))
         }
@@ -626,8 +702,8 @@ private final class TouchPadSurfaceView: UIView {
         if model.pressed != pressed { model.pressed = pressed }
         if model.stick != stick { model.stick = stick }
         for _ in newlyPressed {
-            feedback.impactOccurred()
-            feedback.prepare()
+            feedback?.impactOccurred()
+            feedback?.prepare()
         }
     }
 }

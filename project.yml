@@ -1821,6 +1821,7 @@ targets:
       - App/Input/HIDPresets.swift
       - App/Input/PlayerChrome.swift
       - App/Input/TouchControlSizing.swift
+      - App/Input/TouchControllerPreferences.swift
       - App/Client/SystemAvailability.swift
       - App/Client/LibraryShelves.swift
       - App/Game.swift
