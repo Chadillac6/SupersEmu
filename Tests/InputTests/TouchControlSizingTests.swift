@@ -165,7 +165,7 @@ final class TouchControlSizingTests: XCTestCase {
         let layout = ConsoleLayout.forSystem(.snes)
         let narrow = CGSize(width: 320, height: 750)
         let short = CGSize(width: 600, height: 130)
-        let roomy = CGSize(width: 750, height: 800)
+        let roomy = CGSize(width: 750, height: 1040)
 
         let mediumNarrow = TouchControlSizing.unfoldedBand(layout: layout, posture: .unfoldedVertical, availableSize: narrow)
         let largeNarrow = TouchControlSizing.unfoldedBand(layout: layout, posture: .unfoldedVertical,
@@ -202,9 +202,9 @@ final class TouchControlSizingTests: XCTestCase {
             let layout = ConsoleLayout.forSystem(system)
             for buttonSize in TouchButtonSize.allCases {
                 for (size, posture, minimumInset) in [
-                    (CGSize(width: 744, height: 1040), ScenePosture.unfoldedVertical, 24.0),
-                    (CGSize(width: 1040, height: 744), .unfoldedHorizontal, 48.0),
-                    (CGSize(width: 744, height: 460), .halfFolded, 24.0),
+                    (CGSize(width: 744, height: 1040), ScenePosture.unfoldedVertical, 56.0),
+                    (CGSize(width: 1040, height: 744), .unfoldedHorizontal, 96.0),
+                    (CGSize(width: 744, height: 460), .halfFolded, 56.0),
                 ] {
                     func band(_ reach: TouchButtonReach) -> TouchControlSizing.UnfoldedBand {
                         if posture == .halfFolded {
@@ -221,9 +221,55 @@ final class TouchControlSizingTests: XCTestCase {
                     XCTAssertEqual(natural.reachInset, 0)
                     XCTAssertGreaterThanOrEqual(inward.reachInset, minimumInset, "\(system), \(posture)")
                     XCTAssertLessThanOrEqual(inward.size.width + 2 * inward.reachInset, size.width + 0.001)
+                    XCTAssertEqual(inward.size.width + 2 * inward.reachInset, size.width, accuracy: 0.001)
                     assertUnfoldedStacksFit(inward)
                 }
             }
+        }
+    }
+
+    func testEveryDuoSizeGrowsOnTheUnfoldedDisplayAndLowerDeck() {
+        let upright = CGSize(width: 744, height: 1040)
+        let sideways = CGSize(width: 1040, height: 744)
+        let lowerDeck = CGSize(width: 744, height: 460)
+        for system in ConsoleLayout.systems(on: .iOS) {
+            let layout = ConsoleLayout.forSystem(system)
+            for (posture, size, maximumHeight) in [
+                (ScenePosture.unfoldedVertical, upright, upright.height * 0.32),
+                (.unfoldedHorizontal, sideways, sideways.height * 0.40),
+                (.halfFolded, lowerDeck, lowerDeck.height),
+            ] {
+                var previousFace: CGFloat = 0
+                var previousDpad: CGFloat = 0
+                for (index, buttonSize) in TouchButtonSize.allCases.enumerated() {
+                    let band = posture == .halfFolded
+                        ? TouchControlSizing.halfFoldedBand(layout: layout, availableSize: size, buttonSize: buttonSize)
+                        : TouchControlSizing.unfoldedBand(layout: layout, posture: posture, availableSize: size,
+                                                          buttonSize: buttonSize)
+                    let face = TouchControlSizing.unfoldedControlSize(in: .buttons([["A"]]),
+                                                                     faceMultiplier: band.faceMultiplier).width * band.scale
+                    let dpad = TouchControlSizing.unfoldedControlSize(in: .dpad).width * band.scale
+                    let context = "\(system), \(posture), \(buttonSize)"
+                    XCTAssertGreaterThan(face, [59, 69, 79][index], context)
+                    XCTAssertGreaterThan(face, previousFace, context)
+                    XCTAssertGreaterThan(dpad, previousDpad, context)
+                    XCTAssertLessThanOrEqual(band.size.width, size.width + 0.001, context)
+                    XCTAssertLessThanOrEqual(band.size.height, maximumHeight + 0.001, context)
+                    assertUnfoldedStacksFit(band)
+                    previousFace = face
+                    previousDpad = dpad
+                }
+            }
+        }
+    }
+
+    func testRegularIPhoneSizesMatchTheExistingPhoneDecks() {
+        for (index, size) in TouchButtonSize.allCases.enumerated() {
+            let portrait = TouchControlSizing.portrait(availableWidth: 402, system: .snes, buttonSize: size)
+            XCTAssertEqual(portrait.scale, 1.065095, accuracy: 0.0001)
+            XCTAssertEqual(portrait.faceMultiplier, [0.923889, 1.035, 1.08][index], accuracy: 0.0001)
+            let landscape = TouchControlSizing.landscapeScale(availableWidth: 816, system: .snes, buttonSize: size)
+            XCTAssertEqual(landscape, [1.06, 1.10, 1.14][index], accuracy: 0.0001)
         }
     }
 

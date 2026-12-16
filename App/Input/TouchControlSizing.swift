@@ -60,14 +60,15 @@ enum TouchControlSizing {
         static let verticalInset: CGFloat = 8
         static let gap: CGFloat = 3.5
         static let groupGap: CGFloat = 8
+        static let maximumScale: CGFloat = 1.51
     }
 
     static func unfoldedBand(layout: ConsoleLayout, posture: ScenePosture, availableSize: CGSize,
                              buttonSize: TouchButtonSize = .medium, reach: TouchButtonReach = .natural) -> UnfoldedBand {
         let wide = posture == .unfoldedHorizontal
-        let maximumHeight = min(wide ? 162 : 232, availableSize.height * (wide ? 0.40 : 0.32))
+        let maximumHeight = min(wide ? 280 : 320, availableSize.height * (wide ? 0.40 : 0.32))
         return band(groups: layout.unfoldedTouchClusters, wide: wide, availableWidth: availableSize.width,
-                    maximumHeight: maximumHeight, maximumScale: wide ? 1.12 : 1.28, buttonSize: buttonSize, reach: reach)
+                    maximumHeight: maximumHeight, buttonSize: buttonSize, reach: reach)
     }
 
     /// Sizes touch controls to fit inside the lower deck of a half-folded iPhone Duo display.
@@ -75,18 +76,18 @@ enum TouchControlSizing {
                                buttonSize: TouchButtonSize = .medium, reach: TouchButtonReach = .natural) -> UnfoldedBand {
         let wide = availableSize.width >= 700 && availableSize.height < 210
         return band(groups: layout.unfoldedTouchClusters, wide: wide, availableWidth: availableSize.width,
-                    maximumHeight: min(260, availableSize.height), maximumScale: 1.25, buttonSize: buttonSize, reach: reach)
+                    maximumHeight: min(320, availableSize.height), buttonSize: buttonSize, reach: reach)
     }
 
     private static func band(groups: [[UnfoldedTouchCluster]], wide: Bool, availableWidth: CGFloat,
-                             maximumHeight: CGFloat, maximumScale: CGFloat, buttonSize: TouchButtonSize,
+                             maximumHeight: CGFloat, buttonSize: TouchButtonSize,
                              reach: TouchButtonReach) -> UnfoldedBand {
         let widthBudget = max(0, availableWidth - 2 * UnfoldedBand.horizontalInset)
         let heightBudget = max(0, maximumHeight - 2 * UnfoldedBand.verticalInset)
         let naturalGap = UnfoldedBand.groupGap
         let medium = bandContentSize(groups: groups, wide: wide, faceMultiplier: 1, groupGap: naturalGap)
         let scale = medium.width > 0 && medium.height > 0
-            ? min(maximumScale * buttonSize.deckGrowth, widthBudget / medium.width, heightBudget / medium.height)
+            ? min(UnfoldedBand.maximumScale * buttonSize.deckGrowth, widthBudget / medium.width, heightBudget / medium.height)
             : 0
         let faceMultiplier = fittedFaceMultiplier(buttonSize.multiplier) { multiplier in
             let content = bandContentSize(groups: groups, wide: wide, faceMultiplier: multiplier, groupGap: naturalGap)
@@ -98,9 +99,7 @@ enum TouchControlSizing {
             ? CGSize(width: content.width * scale + 2 * UnfoldedBand.horizontalInset,
                      height: content.height * scale + 2 * UnfoldedBand.verticalInset)
             : .zero
-        let reachInset = scale > 0
-            ? reach.inset(availableWidth: availableWidth, minimumWidth: size.width, limit: wide ? 64 : 32)
-            : 0
+        let reachInset = scale > 0 && reach == .inward ? max(0, (availableWidth - size.width) / 2) : 0
         return UnfoldedBand(scale: scale, size: size, groups: groups, arrangesGroupsHorizontally: wide,
                             faceMultiplier: faceMultiplier, groupGap: groupGap, reachInset: reachInset)
     }
