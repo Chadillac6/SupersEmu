@@ -36,6 +36,15 @@ final class TouchZonesTests: XCTestCase {
         XCTAssertEqual(TouchZones.controls(at: CGPoint(x: 100, y: 50), zones: [dpad, pill]), ["Select"])
     }
 
+    func testAdjustableDeadZoneChangesDirectionThreshold() {
+        var dpad = TouchZone(id: "DPad", frame: CGRect(x: 0, y: 0, width: 100, height: 100), kind: .dpad)
+        let nearCenter = CGPoint(x: 60, y: 50)
+        XCTAssertEqual(TouchZones.controls(at: nearCenter, zones: [dpad]), ["Right"])
+        dpad.deadzone = 0.35
+        XCTAssertTrue(TouchZones.controls(at: nearCenter, zones: [dpad]).isEmpty)
+        XCTAssertEqual(TouchZones.controls(at: CGPoint(x: 70, y: 50), zones: [dpad]), ["Right"])
+    }
+
     func testDPadExtendedRingWinsOverInflatedButtonFrame() {
         let dpad = TouchZone(id: "DPad", frame: CGRect(x: 0, y: 0, width: 100, height: 100), kind: .dpad)
         let button = TouchZone(id: "A", frame: CGRect(x: 120, y: 40, width: 40, height: 20), kind: .button)

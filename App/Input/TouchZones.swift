@@ -10,6 +10,7 @@ struct TouchZone: Equatable {
     let id: String
     let frame: CGRect
     let kind: Kind
+    var deadzone: CGFloat = 0.18
 }
 
 enum TouchZones {
@@ -27,7 +28,7 @@ enum TouchZones {
             let dx = point.x - center.x
             let dy = center.y - point.y
             let distance = hypot(dx, dy)
-            if distance >= radius * 0.18, distance <= radius * 1.25 {
+            if radius > 0, distance > 0, distance >= radius * zone.deadzone, distance <= radius * 1.25 {
                 let degrees = atan2(dy, dx) * 180 / .pi
                 let sector = (Int((degrees / 45).rounded()) % 8 + 8) % 8
                 var controls = Set<String>()
