@@ -30,6 +30,11 @@ Mac mini. Failed checks skip both release jobs. Notarization or upload failures
 fail only the matching release job. The Mac and iOS jobs publish independently: a failed Mac notarization no longer
 stops the TestFlight upload.
 
+If GitHub confirms that the TestFlight job did not acquire a runner, the retry
+workflow waits for the Fleet attempt to finish, then backs off for one, two, or
+four minutes before requesting a retry of failed jobs. It retries at most three
+times and rechecks after the delay that the attempt is still current on `main`.
+
 ## One-time credential setup
 
 Use the `mac-release` GitHub environment, restricted to the `main` branch. Store:
