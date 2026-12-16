@@ -72,9 +72,7 @@ security unlock-keychain -p "$password" "$keychain"
 security import "$secrets_dir/certificate-import.p12" -k "$keychain" -P "$MAC_CERT_PASSWORD" -T /usr/bin/codesign -T /usr/bin/security
 security list-keychains -d user -s "$keychain" "$HOME/Library/Keychains/login.keychain-db"
 security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" >/dev/null
-# Always a fresh timestamp from the shared helper, so reruns get a new build number.
 {
-  echo "SUPERSEMU_BUILD_NUMBER=$(SUPERSEMU_BUILD_NUMBER='' release_build_number)"
   echo "ASC_KEY_PATH=$secrets_dir/notarization.p8"
   echo "SPARKLE_ED_KEY_FILE=$secrets_dir/sparkle.key"
   echo "SPARKLE_GENERATE_APPCAST=build/release-mac/DerivedData/SourcePackages/artifacts/sparkle/Sparkle/bin/generate_appcast"
