@@ -112,8 +112,11 @@ xcodegen generate
 
 echo "Version $marketing_version (build $build_number)"
 echo "Archiving SupersEmu-macOS build $build_number (Developer ID, team $SUPERSEMU_TEAM_ID)"
+cache_args=()
+while IFS= read -r arg; do cache_args+=("$arg"); done < <(release_compiler_cache_args)
 xcodebuild archive -project SupersEmu.xcodeproj -scheme SupersEmu-macOS -configuration Release \
   -destination 'generic/platform=macOS' -archivePath "$archive" -derivedDataPath build/release-mac/DerivedData \
+  -showBuildTimingSummary ${cache_args[@]+"${cache_args[@]}"} \
   SUPERSEMU_TEAM_ID="$SUPERSEMU_TEAM_ID" CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="Developer ID Application" \
   ENABLE_HARDENED_RUNTIME=YES OTHER_CODE_SIGN_FLAGS=--timestamp CURRENT_PROJECT_VERSION="$build_number" \
   MARKETING_VERSION="$marketing_version"

@@ -33,6 +33,13 @@ Mac mini. Failed checks skip both release jobs. Notarization or upload failures
 fail only the matching release job. The Mac and iOS jobs publish independently: a failed Mac notarization no longer
 stops the TestFlight upload.
 
+Both release jobs cache Clang compilation outputs between main runs. Cache keys separate
+Mac and iOS device builds by runner architecture, Xcode and SDK build, and core inputs.
+On an inexact match, Clang still checks the compile inputs before reusing an output.
+The first run fills the caches; later runs can reuse matching core compilations. Archives,
+signing files, test products, and notarized or exported releases are not cached.
+Use the cache action and Xcode build timing summary in each release log to compare runs.
+
 If GitHub confirms that the TestFlight job did not acquire a runner, the retry
 workflow waits for the Fleet attempt to finish, then backs off for one, two, or
 four minutes before requesting a retry of failed jobs. It retries at most three

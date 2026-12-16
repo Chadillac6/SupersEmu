@@ -30,8 +30,11 @@ if [ "$stage" != upload ]; then
 
   echo "Version $marketing_version (build $build_number)"
   echo "Archiving SupersEmu-iOS build $build_number for team $SUPERSEMU_TEAM_ID"
+  cache_args=()
+  while IFS= read -r arg; do cache_args+=("$arg"); done < <(release_compiler_cache_args)
   xcodebuild archive -project SupersEmu.xcodeproj -scheme SupersEmu-iOS -configuration Release \
     -destination 'generic/platform=iOS' -archivePath "$archive" -derivedDataPath build/release-ios/DerivedData \
+    -showBuildTimingSummary ${cache_args[@]+"${cache_args[@]}"} \
     -allowProvisioningUpdates "${ASC_AUTH_ARGS[@]}" \
     SUPERSEMU_TEAM_ID="$SUPERSEMU_TEAM_ID" CURRENT_PROJECT_VERSION="$build_number" \
     MARKETING_VERSION="$marketing_version"

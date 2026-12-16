@@ -216,6 +216,14 @@ release_build_number() {
   if [ -n "${SUPERSEMU_BUILD_NUMBER:-}" ]; then echo "$SUPERSEMU_BUILD_NUMBER"; else date -u +%Y%m%d.%H%M%S; fi
 }
 
+release_compiler_cache_args() {
+  if [ -n "${SUPERSEMU_RELEASE_COMPILATION_CACHE:-}" ]; then
+    printf '%s\n' CLANG_ENABLE_COMPILE_CACHE=YES \
+      "COMPILATION_CACHE_CAS_PATH=$PWD/$SUPERSEMU_RELEASE_COMPILATION_CACHE" \
+      COMPILATION_CACHE_LIMIT_SIZE=1G
+  fi
+}
+
 release_next_marketing_version() {
   local floor="${1:-}"
   python3 -c '
