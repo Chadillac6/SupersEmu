@@ -84,6 +84,8 @@ ATTEMPT=2 run_case 'allows one more retry after another acquisition failure' rer
 ATTEMPT=3 run_case 'enforces the attempt cap' '' 'retry limit reached' "$split"
 ANNOTATIONS='[]' run_case 'does not retry an ordinary cancellation' '' 'GitHub did not report a runner-acquisition failure' "$split"
 run_case 'does not retry a real Mac failure even when iOS also had no runner' '' 'another job failed or was cancelled' "$mixed"
+shell_failed='{"id":12,"name":"Test CI and release scripts","labels":["ubuntu-latest"],"conclusion":"failure","runner_id":123}'
+run_case 'does not retry a shell suite failure even when iOS had no runner' '' 'another job failed or was cancelled' "{\"jobs\":[$unacquired,$gate,$shell_failed]}"
 run_case 'does not retry a gate-only failure' '' 'no macOS runner-acquisition cancellation' "{\"jobs\":[$gate]}"
 LATEST_RUN=43 run_case 'does not retry when a newer run exists for this head' '' 'no longer the latest failed Fleet attempt' "$split"
 LATEST_ATTEMPT=2 run_case 'does not retry a delayed event from an older attempt' '' 'no longer the latest failed Fleet attempt' "$split"
