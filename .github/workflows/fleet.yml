@@ -5,7 +5,6 @@ on:
     branches: [main]
   workflow_dispatch:
 env:
-  DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
   # Only cache explicitly licensed fixtures; leave SNES and the N64 bootcode out.
   TEST_ROM_CACHE_PATHS: |
     Tests/Fixtures/local/dmg-acid2.gb
@@ -42,16 +41,38 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/ci-supersede-fleet.sh
-  mac_server:
-    name: Test Mac app and server
-    runs-on: macos-15
-    timeout-minutes: 90
+  shell_checks:
+    name: Test CI and release scripts
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - name: Test fixture fetcher
-        run: bash scripts/test-fetch-test-roms.sh
+      - name: Test CI and release scripts
+        run: |
+          bash scripts/test-fetch-test-roms.sh
+          scripts/test-release-mac-staple-retry.sh
+          scripts/test-release-mac-trim-derived-data.sh
+          bash scripts/test-ci-retry-testflight.sh
+          bash scripts/test-ci-retry-fleet-pr.sh
+          bash scripts/test-ci-supersede-fleet.sh
+          scripts/test-release-gatekeeper-check.sh
+          scripts/test-release-revoke-dev-certs.sh
+          scripts/test-marketing-version.sh
+          scripts/test-mac-release-notes.sh
+          bash scripts/test-publish-mac-update.sh
+          scripts/test-ddns-cloudflare.sh
+  mac_server:
+    name: Test Mac app and server
+    runs-on: macos-15
+    timeout-minutes: 90
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - name: Restore cached homebrew test fixtures
         id: test_roms
         uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4
@@ -74,24 +95,10 @@ jobs:
           git -C Vendor/cores/picodrive submodule update --init --depth 1 platform/libpicofe platform/common/dr_libs pico/sound/emu2413
           git -C Vendor/cores/flycast submodule update --init --depth 1 core/deps/libchdr core/deps/tinygettext core/deps/xbyak core/deps/asio
           xcodegen generate
-      - name: Test release signing scripts
+      - name: Test DMG creation, keychain import, and remote access
         run: |
-          scripts/test-release-mac-staple-retry.sh
-          scripts/test-release-mac-trim-derived-data.sh
           scripts/test-release-mac-dmg-size.sh
-          scripts/test-ci-wait-for-job.sh
-          bash scripts/test-ci-retry-testflight.sh
-          bash scripts/test-ci-retry-fleet-pr.sh
-          bash scripts/test-ci-supersede-fleet.sh
-          scripts/test-release-gatekeeper-check.sh
           scripts/test-release-p12.sh
-          scripts/test-release-revoke-dev-certs.sh
-          scripts/test-marketing-version.sh
-          scripts/test-mac-release-notes.sh
-          bash scripts/test-publish-mac-update.sh
-      - name: Test remote access scripts
-        run: |
-          scripts/test-ddns-cloudflare.sh
           scripts/test-public-access.sh
       - name: Test server
         run: swift test --package-path Server
@@ -182,29 +189,27 @@ jobs:
         run: xcrun simctl shutdown all || true
   checks:
     name: Mac and server checks
-    needs: [mac_server, ios_simulator]
+    needs: [mac_server, ios_simulator, shell_checks]
     if: >-
       ${{ always() && !(cancelled() && github.ref == 'refs/heads/main' &&
         (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.run_attempt == '1') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Require both checks to pass
+      - name: Require all checks to pass
         env:
           MAC_SERVER_RESULT: ${{ needs.mac_server.result }}
           IOS_SIMULATOR_RESULT: ${{ needs.ios_simulator.result }}
+          SHELL_CHECKS_RESULT: ${{ needs.shell_checks.result }}
         run: |
-          printf 'Mac and server: %s\niOS: %s\n' "$MAC_SERVER_RESULT" "$IOS_SIMULATOR_RESULT"
-          [[ "$MAC_SERVER_RESULT" == success && "$IOS_SIMULATOR_RESULT" == success ]]
-  # Release jobs build alongside the checks and publish only after they pass (ci-wait-for-job.sh).
+          printf 'Mac and server: %s\niOS: %s\nCI and release scripts: %s\n' "$MAC_SERVER_RESULT" "$IOS_SIMULATOR_RESULT" "$SHELL_CHECKS_RESULT"
+          [[ "$MAC_SERVER_RESULT" == success && "$IOS_SIMULATOR_RESULT" == success && "$SHELL_CHECKS_RESULT" == success ]]
   version:
     name: Select release version
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-    runs-on: macos-15
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: mac-release
-    env:
-      SUPERSEMU_TEAM_ID: '967UEY5R3M'
     outputs:
       marketing-version: ${{ steps.select.outputs.marketing-version }}
       build-number: ${{ steps.select.outputs.build-number }}
@@ -219,7 +224,6 @@ jobs:
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
         run: |
-          brew install xcodegen
           version="$(scripts/release-version.sh)"
           build_number="$(date -u +%Y%m%d.%H%M%S)"
           echo "marketing-version=$version" >> "$GITHUB_OUTPUT"
@@ -227,15 +231,16 @@ jobs:
           echo "Version $version (build $build_number)"
   release:
     name: Publish Mac update
-    needs: version
+    if: github.ref == 'refs/heads/main'
+    needs: [version, checks]
     runs-on: macos-15
     timeout-minutes: 150
     environment: mac-release
     permissions:
-      actions: read
       contents: write
       statuses: write
     env:
+      DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
       SUPERSEMU_TEAM_ID: '967UEY5R3M'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -265,10 +270,6 @@ jobs:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
         run: scripts/release-mac.sh
-      - name: Wait for Mac, server, and iOS checks
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: scripts/ci-wait-for-job.sh 'Test Mac app and server' 'Build and test iOS app'
       - name: Check for newer main commit
         id: latest-commit
         env:
@@ -284,12 +285,12 @@ jobs:
         run: scripts/ci-signing.sh cleanup
   testflight:
     name: Upload iOS build to TestFlight
-    needs: version
+    if: github.ref == 'refs/heads/main'
+    needs: [version, checks]
     runs-on: xcode-27
     timeout-minutes: 150
     environment: mac-release
     permissions:
-      actions: read
       contents: read
       statuses: write
     env:
@@ -324,10 +325,6 @@ jobs:
           ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
           SUPERSEMU_IOS_STAGE: archive
         run: scripts/release-ios.sh
-      - name: Wait for Mac, server, and iOS checks
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: scripts/ci-wait-for-job.sh 'Test Mac app and server' 'Build and test iOS app'
       - name: Check for newer main commit
         id: latest-commit
         env:

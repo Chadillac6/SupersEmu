@@ -2,7 +2,7 @@
 # Archives the iPhone/iPad app and uploads it to App Store Connect, where it appears in TestFlight.
 # Signing is automatic (profiles and certificates managed by Xcode through the API key).
 # Environment: see scripts/release-common.sh or docs/specs/distribution.md.
-# SUPERSEMU_IOS_STAGE=archive|upload runs one half (CI archives while tests run); default runs both.
+# SUPERSEMU_IOS_STAGE=archive|upload runs one half; default runs both.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 # shellcheck source=scripts/release-common.sh

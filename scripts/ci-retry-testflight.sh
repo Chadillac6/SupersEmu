@@ -6,7 +6,7 @@ attempt="${2:?Pass the Fleet run attempt}"
 workflow_id="${3:?Pass the Fleet workflow ID}"
 repo="${GITHUB_REPOSITORY:?GitHub Actions only}"
 
-if (( attempt >= 3 )); then
+if (( attempt >= 4 )); then
   echo "::notice::Skipping Fleet run $run_id: retry limit reached (attempt $attempt)."
   exit 0
 fi
@@ -29,6 +29,10 @@ if [[ -z "$acquisition_failure" ]]; then
   echo "::notice::Skipping Fleet run $run_id attempt $attempt: GitHub did not report a runner-acquisition failure."
   exit 0
 fi
+
+delay=$((60 * 2 ** (attempt - 1)))
+echo "::notice::Waiting ${delay}s before checking whether to retry Fleet run $run_id after attempt $attempt."
+sleep "$delay"
 
 latest="$(gh api --paginate "repos/$repo/actions/workflows/$workflow_id/runs?branch=main&per_page=100" |
   jq -r --arg repo "$repo" '

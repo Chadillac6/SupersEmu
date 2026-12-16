@@ -16,9 +16,9 @@ See docs/specs/distribution.md.
 USAGE
 }
 
-release_require_env() {
+release_require_asc_env() {
   local missing=() name
-  for name in SUPERSEMU_TEAM_ID ASC_KEY_ID ASC_ISSUER_ID; do
+  for name in ASC_KEY_ID ASC_ISSUER_ID; do
     [ -n "${!name:-}" ] || missing+=("$name")
   done
   if [ -z "${ASC_KEY_P8_BASE64:-}" ] && [ -z "${ASC_KEY_PATH:-}" ]; then
@@ -26,6 +26,16 @@ release_require_env() {
   fi
   if [ "${#missing[@]}" -gt 0 ]; then
     printf 'error: missing %s\n' "${missing[@]}" >&2
+    release_usage_env
+    exit 2
+  fi
+}
+
+release_require_env() {
+  local name
+  release_require_asc_env
+  if [ -z "${SUPERSEMU_TEAM_ID:-}" ]; then
+    echo "error: missing SUPERSEMU_TEAM_ID" >&2
     release_usage_env
     exit 2
   fi
@@ -184,7 +194,7 @@ release_prepare_key() {
   (
     umask 077
     if [ -n "${ASC_KEY_P8_BASE64:-}" ]; then
-      printf '%s' "$ASC_KEY_P8_BASE64" | base64 -D > "$ASC_KEY_FILE" 2>/dev/null ||
+      printf '%s' "$ASC_KEY_P8_BASE64" | base64 --decode > "$ASC_KEY_FILE" 2>/dev/null ||
         { echo "error: ASC_KEY_P8_BASE64 is not valid base64" >&2; exit 2; }
     else
       [ -r "$ASC_KEY_PATH" ] || { echo "error: ASC_KEY_PATH '$ASC_KEY_PATH' is not readable" >&2; exit 2; }

@@ -78,3 +78,36 @@ elif [[ "$output" != *"could not retrieve the latest Mac marketing version"* ]];
   exit 1
 fi
 echo "PASS: failed Mac lookup stops release calculation"
+
+(
+  temp_dir="$(mktemp -d)"
+  trap 'rm -rf "$temp_dir"' EXIT
+  cat > "$temp_dir/curl" <<'STUB'
+#!/usr/bin/env bash
+set -euo pipefail
+case "${!#}" in
+  https://api.appstoreconnect.apple.com/v1/apps\?*)
+    grep -q '^Authorization: Bearer ' "${5#@}"
+    echo '{"data":[{"id":"test-app"}]}'
+    ;;
+  https://api.appstoreconnect.apple.com/v1/preReleaseVersions\?*)
+    echo '{"data":[{"attributes":{"version":"900.0.5"}}]}'
+    ;;
+  https://github.com/Chadillac6/SupersEmu/releases/latest/download/appcast.xml)
+    cat "$TEST_APPCAST_FIXTURE"
+    ;;
+  *) exit 64 ;;
+esac
+STUB
+  chmod +x "$temp_dir/curl"
+  unset SUPERSEMU_TEAM_ID SUPERSEMU_MARKETING_VERSION
+  key="$(openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:prime256v1 | base64)"
+  actual="$(PATH="$temp_dir:$PATH" TEST_APPCAST_FIXTURE="$appcast_fixture" \
+    ASC_KEY_ID=TESTKEY ASC_ISSUER_ID=test-issuer ASC_KEY_P8_BASE64="$key" \
+    "$script_dir/release-version.sh")"
+  if [[ "$actual" != 900.0.6 ]]; then
+    printf 'FAIL: version job entry point (expected 900.0.6, got %s)\n' "$actual" >&2
+    exit 1
+  fi
+  echo "PASS: version job entry point uses a base64 key without a Team ID or Xcode"
+)

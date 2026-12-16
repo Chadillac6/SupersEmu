@@ -5,9 +5,10 @@ iOS host/input tests for PRs. `Build and test iOS app` builds the iOS app and it
 bundles once, then runs them on an iPhone and an iPad simulator (newest runtime up to
 the Xcode SDK, picked by `scripts/ci-ios-simulators.sh`, which keeps both on one runtime
 when it can). The simulators boot after the build (booting during it stalls xcodebuild),
-the test step logs how long it waited for them, test results are uploaded only when the job fails, and the
-simulators are shut down before the job ends. It runs in parallel with the
-Mac and server tests; the `Mac and server checks` gate requires both jobs to pass.
+the test step logs how long it waited for them, test results are uploaded only when the
+job fails, and the simulators are shut down before the job ends. It runs in parallel with
+the Mac and server tests and the Ubuntu CI/release script tests. The
+`Mac and server checks` gate requires all three jobs to pass.
 New commits cancel superseded PR runs. PR jobs have read-only tokens and no
 release secrets. Homebrew test fixtures use the existing fetch script; unavailable
 fixtures skip their matching tests.
@@ -16,13 +17,10 @@ build failed, the retry workflow retries failed jobs on the current PR head up
 to twice. The check may show as failed until the retry starts.
 
 A push to `main` (including a merged PR) runs the same checks. In parallel,
-`Select release version` picks one shared marketing version and build number, then
-`Publish Mac update` builds and notarizes the universal Developer ID Mac update and
-`Upload iOS build to TestFlight` archives the iOS app. Before publishing, both
-release jobs use `scripts/ci-wait-for-job.sh` to wait for `Test Mac app and server`
-and `Build and test iOS app`. They wait on the individual checks because GitHub
-does not list the pending `Mac and server checks` gate until both finish, and a
-rerun must not publish based on an earlier gate result. The marketing version advances by 0.0.1
+`Select release version` picks one shared marketing version and build number on Ubuntu.
+Only after both version selection and the `Mac and server checks` gate pass does
+`Publish Mac update` build and notarize the universal Developer ID Mac update and
+`Upload iOS build to TestFlight` archive the iOS app. The marketing version advances by 0.0.1
 above the latest App Store Connect iOS or Sparkle Mac version, with `project.yml` as
 the minimum floor. TestFlight builds are added to the internal **Chad** group
 automatically. The Mac release is notarized and stapled. Stapling is retried 10 times; if Apple's
@@ -31,9 +29,14 @@ ticket server stays unreachable, the notarized files ship unstapled with a warni
 the ZIP, DMG, and `appcast.xml`. Mac jobs use `macos-15` hosted runners with Xcode 26.2
 (Swift 6.2). The iOS build/test and TestFlight jobs use the arm64 `xcode-27` hosted
 runner with Xcode 27.2 and the iOS 27.2 SDK. No runner is installed on the production
-Mac mini. Failed checks, notarization, or TestFlight upload fail the matching release
-job. The Mac and iOS jobs publish independently: a failed Mac notarization no longer
+Mac mini. Failed checks skip both release jobs. Notarization or upload failures
+fail only the matching release job. The Mac and iOS jobs publish independently: a failed Mac notarization no longer
 stops the TestFlight upload.
+
+If GitHub confirms that the TestFlight job did not acquire a runner, the retry
+workflow waits for the Fleet attempt to finish, then backs off for one, two, or
+four minutes before requesting a retry of failed jobs. It retries at most three
+times and rechecks after the delay that the attempt is still current on `main`.
 
 ## One-time credential setup
 
