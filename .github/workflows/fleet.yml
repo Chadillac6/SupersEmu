@@ -136,12 +136,6 @@ jobs:
           path: build/ci-ios/SourcePackages
           key: ios-spm-${{ runner.os }}-${{ runner.arch }}-${{ env.DEVELOPER_DIR }}-${{ hashFiles('Server/Package.resolved', 'project.yml') }}
           restore-keys: ios-spm-${{ runner.os }}-${{ runner.arch }}-${{ env.DEVELOPER_DIR }}-
-      # Simulators boot while the app builds; first boot of a runtime takes minutes.
-      - name: Pick and boot iPhone and iPad simulators
-        id: simulators
-        run: |
-          scripts/test-ci-ios-simulators.sh
-          scripts/ci-ios-simulators.sh >> "$GITHUB_OUTPUT"
       - name: Build iOS app and tests
         run: |
           xcodebuild build-for-testing -project SupersEmu.xcodeproj -scheme SupersEmu-iOS \
@@ -153,6 +147,12 @@ jobs:
         with:
           path: build/ci-ios/SourcePackages
           key: ${{ steps.swift_packages.outputs.cache-primary-key }}
+      # Booting during the build stalls xcodebuild and halves compile speed, so boot after it.
+      - name: Pick and boot iPhone and iPad simulators
+        id: simulators
+        run: |
+          scripts/test-ci-ios-simulators.sh
+          scripts/ci-ios-simulators.sh >> "$GITHUB_OUTPUT"
       - name: Test iOS app on iPhone and iPad
         env:
           IPHONE: ${{ steps.simulators.outputs.iphone }}
