@@ -38,13 +38,14 @@ struct TouchControls: View {
         self.band = band
         self.touchReset = touchReset
         portrait = TouchControlSizing.portrait(availableWidth: availableWidth, system: input.layout.system,
-                                             buttonSize: preferences.size)
+                                             preferences: preferences)
         landscapeScale = TouchControlSizing.landscapeScale(availableWidth: availableWidth, system: input.layout.system,
                                                            buttonSize: preferences.size)
     }
 
     var body: some View {
-        TouchReachLayout(reach: reach, limit: isCompactPortrait ? 24 : 64, bandInset: band?.reachInset) {
+        TouchReachLayout(reach: reach, limit: isCompactPortrait ? 24 : 64,
+                         bandInset: band?.reachInset ?? (isCompactPortrait ? portrait.reachInset : nil)) {
             if let band {
                 if band.scale > 0 {
                     unfoldedLayout(band)
@@ -96,7 +97,7 @@ struct TouchControls: View {
     private func unfoldedCluster(_ cluster: UnfoldedTouchCluster, band: TouchControlSizing.UnfoldedBand) -> some View {
         let scale = band.scale
         let size = TouchControlSizing.unfoldedControlSize(in: cluster, faceMultiplier: band.faceMultiplier,
-                                                        preferences: preferences, usesPortraitDpad: band.usesPortraitDpad)
+                                                        preferences: preferences)
         let gap = band.gap * scale
         switch cluster {
         case .dpad:
@@ -263,33 +264,33 @@ struct TouchControls: View {
 
     private func snesPortrait(scale: CGFloat) -> some View {
         HStack(spacing: 0) {
-            portraitDpad(scale: scale)
-            Spacer(minLength: reach.groupGap(portrait.groupGap) * scale)
-            VStack(spacing: 6 * scale) {
-                pill("L", width: 64 * scale, height: 32 * scale)
-                pill("R", width: 64 * scale, height: 32 * scale)
-                pill("Select", width: 64 * scale, height: 32 * scale)
-                pill("Start", width: 64 * scale, height: 32 * scale)
+            portraitDpad(scale: portrait.directionScale)
+            Spacer(minLength: portrait.groupGap * scale)
+            VStack(spacing: 6 * portrait.spacingScale) {
+                pill("L", width: 64 * portrait.utilityScale, height: 32 * portrait.utilityScale)
+                pill("R", width: 64 * portrait.utilityScale, height: 32 * portrait.utilityScale)
+                pill("Select", width: 64 * portrait.utilityScale, height: 32 * portrait.utilityScale)
+                pill("Start", width: 64 * portrait.utilityScale, height: 32 * portrait.utilityScale)
             }
-            Spacer(minLength: reach.groupGap(portrait.groupGap) * scale)
+            Spacer(minLength: portrait.groupGap * scale)
             portraitDiamond(top: "X", left: "Y", right: "A", bottom: "B", scale: scale)
         }
     }
 
     private func handheldPortrait(scale: CGFloat) -> some View {
         HStack(spacing: 0) {
-            portraitDpad(scale: scale)
-            Spacer(minLength: reach.groupGap(portrait.groupGap) * scale)
-            VStack(spacing: 6 * scale) {
+            portraitDpad(scale: portrait.directionScale)
+            Spacer(minLength: portrait.groupGap * scale)
+            VStack(spacing: 6 * portrait.spacingScale) {
                 if input.layout.system == .gba {
-                    pill("L", width: 64 * scale, height: 32 * scale)
-                    pill("R", width: 64 * scale, height: 32 * scale)
+                    pill("L", width: 64 * portrait.utilityScale, height: 32 * portrait.utilityScale)
+                    pill("R", width: 64 * portrait.utilityScale, height: 32 * portrait.utilityScale)
                 }
-                pill("Select", width: 64 * scale, height: 32 * scale)
-                pill("Start", width: 64 * scale, height: 32 * scale)
+                pill("Select", width: 64 * portrait.utilityScale, height: 32 * portrait.utilityScale)
+                pill("Start", width: 64 * portrait.utilityScale, height: 32 * portrait.utilityScale)
             }
-            Spacer(minLength: reach.groupGap(portrait.groupGap) * scale)
-            HStack(spacing: 8 * scale) {
+            Spacer(minLength: portrait.groupGap * scale)
+            HStack(spacing: 8 * portrait.spacingScale) {
                 faceButton("B", size: 62 * scale).offset(y: 12 * scale)
                 faceButton("A", size: 62 * scale).offset(y: -12 * scale)
             }
@@ -298,86 +299,86 @@ struct TouchControls: View {
 
     private func psxPortrait(scale: CGFloat) -> some View {
         HStack(spacing: 0) {
-            portraitDpad(scale: scale)
-            Spacer(minLength: reach.groupGap(portrait.groupGap) * scale)
-            VStack(spacing: 6 * scale) {
-                pill("L1", width: 64 * scale, height: 32 * scale)
-                pill("R1", width: 64 * scale, height: 32 * scale)
-                pill("L2", width: 64 * scale, height: 32 * scale)
-                pill("R2", width: 64 * scale, height: 32 * scale)
-                pill("Select", width: 64 * scale, height: 32 * scale)
-                pill("Start", width: 64 * scale, height: 32 * scale)
+            portraitDpad(scale: portrait.directionScale)
+            Spacer(minLength: portrait.groupGap * scale)
+            VStack(spacing: 6 * portrait.spacingScale) {
+                pill("L1", width: 64 * portrait.utilityScale, height: 32 * portrait.utilityScale)
+                pill("R1", width: 64 * portrait.utilityScale, height: 32 * portrait.utilityScale)
+                pill("L2", width: 64 * portrait.utilityScale, height: 32 * portrait.utilityScale)
+                pill("R2", width: 64 * portrait.utilityScale, height: 32 * portrait.utilityScale)
+                pill("Select", width: 64 * portrait.utilityScale, height: 32 * portrait.utilityScale)
+                pill("Start", width: 64 * portrait.utilityScale, height: 32 * portrait.utilityScale)
             }
-            Spacer(minLength: reach.groupGap(portrait.groupGap) * scale)
+            Spacer(minLength: portrait.groupGap * scale)
             portraitDiamond(top: "Triangle", left: "Square", right: "Circle", bottom: "Cross",
                             labels: ["Triangle": "△", "Square": "□", "Circle": "○", "Cross": "✕"], scale: scale)
         }
     }
 
     private func dreamcastPortrait(scale: CGFloat) -> some View {
-        let faceButtonsWidth = (2 * 62 * portrait.faceMultiplier + 10) * scale
-        return VStack(spacing: 6 * scale) {
+        let faceButtonsWidth = 2 * portrait.faceButtonSize + 10 * portrait.spacingScale
+        return VStack(spacing: 6 * portrait.spacingScale) {
             HStack(spacing: 0) {
-                analogStick(radius: 60 * scale)
-                Spacer(minLength: reach.groupGap(portrait.groupGap) * scale)
-                VStack(spacing: 6 * scale) {
-                    pill("L Trigger", label: "L", width: 64 * scale, height: 32 * scale)
-                    pill("R Trigger", label: "R", width: 64 * scale, height: 32 * scale)
+                analogStick(radius: 60 * portrait.directionScale)
+                Spacer(minLength: portrait.groupGap * scale)
+                VStack(spacing: 6 * portrait.spacingScale) {
+                    pill("L Trigger", label: "L", width: 64 * portrait.utilityScale, height: 32 * portrait.utilityScale)
+                    pill("R Trigger", label: "R", width: 64 * portrait.utilityScale, height: 32 * portrait.utilityScale)
                 }
-                Spacer(minLength: reach.groupGap(portrait.groupGap) * scale)
+                Spacer(minLength: portrait.groupGap * scale)
                 portraitDiamond(top: "Y", left: "X", right: "B", bottom: "A", scale: scale)
             }
             HStack(spacing: 0) {
-                portraitDpad(scale: scale)
-                Spacer(minLength: reach.groupGap(portrait.groupGap) * scale)
-                pill("Start", width: 64 * scale, height: 32 * scale)
-                Spacer(minLength: reach.groupGap(portrait.groupGap) * scale)
+                portraitDpad(scale: portrait.directionScale)
+                Spacer(minLength: portrait.groupGap * scale)
+                pill("Start", width: 64 * portrait.utilityScale, height: 32 * portrait.utilityScale)
+                Spacer(minLength: portrait.groupGap * scale)
                 Color.clear.frame(width: faceButtonsWidth, height: 1)
             }
         }
     }
 
     private func genesisPortrait(scale: CGFloat) -> some View {
-        VStack(spacing: 6 * scale) {
+        VStack(spacing: 6 * portrait.spacingScale) {
             HStack(spacing: 0) {
-                portraitDpad(scale: scale)
-                Spacer(minLength: reach.groupGap(portrait.groupGap) * scale)
-                VStack(spacing: 4 * scale) {
-                    HStack(spacing: 4 * scale) {
+                portraitDpad(scale: portrait.directionScale)
+                Spacer(minLength: portrait.groupGap * scale)
+                VStack(spacing: 4 * portrait.spacingScale) {
+                    HStack(spacing: 4 * portrait.spacingScale) {
                         faceButton("X", size: 62 * scale); faceButton("Y", size: 62 * scale); faceButton("Z", size: 62 * scale)
                     }
-                    HStack(spacing: 4 * scale) {
+                    HStack(spacing: 4 * portrait.spacingScale) {
                         faceButton("A", size: 62 * scale); faceButton("B", size: 62 * scale); faceButton("C", size: 62 * scale)
                     }
                 }
             }
-            HStack(spacing: 8 * scale) {
-                pill("Mode", width: 64 * scale, height: 32 * scale)
-                pill("Start", width: 64 * scale, height: 32 * scale)
+            HStack(spacing: 8 * portrait.spacingScale) {
+                pill("Mode", width: 64 * portrait.utilityScale, height: 32 * portrait.utilityScale)
+                pill("Start", width: 64 * portrait.utilityScale, height: 32 * portrait.utilityScale)
             }
         }
     }
 
     private func n64Portrait(scale: CGFloat) -> some View {
-        VStack(spacing: 6 * scale) {
+        VStack(spacing: 6 * portrait.spacingScale) {
             HStack(spacing: 0) {
-                portraitDpad(scale: scale)
+                portraitDpad(scale: portrait.directionScale)
                 Spacer(minLength: 0)
-                VStack(spacing: 6 * scale) {
-                    pill("L", width: 64 * scale, height: 32 * scale)
-                    pill("R", width: 64 * scale, height: 32 * scale)
-                    pill("Start", width: 64 * scale, height: 32 * scale)
+                VStack(spacing: 6 * portrait.spacingScale) {
+                    pill("L", width: 64 * portrait.utilityScale, height: 32 * portrait.utilityScale)
+                    pill("R", width: 64 * portrait.utilityScale, height: 32 * portrait.utilityScale)
+                    pill("Start", width: 64 * portrait.utilityScale, height: 32 * portrait.utilityScale)
                 }
-                Spacer(minLength: reach.groupGap(portrait.groupGap) * scale)
-                cButtonCross(size: 52 * scale, scale: scale)
+                Spacer(minLength: portrait.groupGap * scale)
+                cButtonCross(size: 52 * scale * portrait.cButtonMultiplier, scale: portrait.spacingScale)
             }
             HStack(spacing: 0) {
-                VStack(spacing: 6 * scale) {
-                    pill("Z", width: 64 * scale, height: 32 * scale)
-                    analogStick(radius: 60 * scale)
+                VStack(spacing: 6 * portrait.spacingScale) {
+                    pill("Z", width: 64 * portrait.utilityScale, height: 32 * portrait.utilityScale)
+                    analogStick(radius: 60 * portrait.directionScale)
                 }
-                Spacer(minLength: reach.groupGap(portrait.groupGap) * scale)
-                HStack(spacing: 10 * scale) {
+                Spacer(minLength: portrait.groupGap * scale)
+                HStack(spacing: 10 * portrait.spacingScale) {
                     faceButton("B", size: 62 * scale).offset(y: -8 * scale)
                     faceButton("A", size: 62 * scale).offset(y: 8 * scale)
                 }
@@ -453,9 +454,9 @@ struct TouchControls: View {
 
     private func portraitDiamond(top: String, left: String, right: String, bottom: String,
                                  labels: [String: String] = [:], scale: CGFloat) -> some View {
-        VStack(spacing: 2 * scale) {
+        VStack(spacing: 2 * portrait.spacingScale) {
             faceButton(top, label: labels[top] ?? top, size: 62 * scale)
-            HStack(spacing: 10 * scale) {
+            HStack(spacing: 10 * portrait.spacingScale) {
                 faceButton(left, label: labels[left] ?? left, size: 62 * scale)
                 faceButton(right, label: labels[right] ?? right, size: 62 * scale)
             }

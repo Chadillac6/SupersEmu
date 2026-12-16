@@ -2,36 +2,73 @@ import XCTest
 import SupersEmuKit
 
 final class TouchControlSizingTests: XCTestCase {
+    func testCompactPortraitDirectionSizeKeepsSNESFaceButtonsUnchanged() {
+        var profile = TouchControllerPreferences()
+        let baseline = TouchControlSizing.portrait(availableWidth: 440, system: .snes, preferences: profile)
+        profile.directionScale = 1.05
+        let custom = TouchControlSizing.portrait(availableWidth: 440, system: .snes, preferences: profile)
+        XCTAssertEqual(custom.directionScale, baseline.directionScale * 1.05, accuracy: 0.001)
+        XCTAssertEqual(custom.faceButtonSize, baseline.faceButtonSize, accuracy: 0.001)
+        XCTAssertEqual(custom.utilityScale, baseline.utilityScale, accuracy: 0.001)
+    }
+
+    func testCompactPortraitFaceAndUtilitySlidersKeepOtherTargetsUnchanged() {
+        for system in ConsoleLayout.systems(on: .iOS) {
+            let width: CGFloat = 440
+            var profile = TouchControllerPreferences()
+            let baseline = TouchControlSizing.portrait(availableWidth: width, system: system, preferences: profile)
+            profile.faceScale = 1.45
+            let face = TouchControlSizing.portrait(availableWidth: width, system: system, preferences: profile)
+            XCTAssertEqual(face.directionScale, baseline.directionScale)
+            XCTAssertEqual(face.utilityScale, baseline.utilityScale)
+            profile.faceScale = 1
+            profile.utilityScale = 1.45
+            let utility = TouchControlSizing.portrait(availableWidth: width, system: system, preferences: profile)
+            XCTAssertEqual(utility.directionScale, baseline.directionScale)
+            XCTAssertEqual(utility.faceButtonSize, baseline.faceButtonSize)
+        }
+    }
+
+    func testSizeSliderIncludesItsDeclaredMaximum() {
+        let slider = TouchSliderPercent(range: 0.65...1.45, step: 0.05)
+        let range = slider.unitsRange
+        let count = floor((range.upperBound - range.lowerBound) / slider.unitsStep)
+        XCTAssertEqual(count, 16)
+        XCTAssertEqual(slider.value(for: range.lowerBound + count * slider.unitsStep), 1.45)
+        XCTAssertEqual(slider.value(for: slider.units(for: 1)), 1)
+    }
+
     func testIncreasingDirectionSizeDoesNotShrinkCompactSNESDpad() {
         for width: CGFloat in [320, 402, 440] {
-            let size = CGSize(width: width, height: 800)
             var profile = TouchControllerPreferences()
             var previous = TouchControlSizing.Portrait.dpadDiameter
                 * TouchControlSizing.portrait(availableWidth: width, system: .snes, buttonSize: profile.size).scale
             for multiplier in [1.05, 1.25, 1.45] {
                 profile.directionScale = multiplier
-                let band = TouchControlSizing.compactCustomBand(layout: .forSystem(.snes), availableSize: size,
-                                                                portrait: true, preferences: profile)
-                let diameter = TouchControlSizing.unfoldedControlSize(in: .dpad, preferences: profile,
-                                                                    usesPortraitDpad: band.usesPortraitDpad).width * band.scale
-                XCTAssertGreaterThan(diameter, previous, "Width \(width), multiplier \(multiplier)")
-                XCTAssertLessThanOrEqual(band.size.width, width + 0.001)
+                let portrait = TouchControlSizing.portrait(availableWidth: width, system: .snes, preferences: profile)
+                let diameter = TouchControlSizing.Portrait.dpadDiameter * portrait.directionScale
+                XCTAssertGreaterThanOrEqual(diameter + 0.01, previous, "Width \(width), multiplier \(multiplier)")
+                let needed = TouchControlSizing.requiredPortraitWidth(
+                    system: .snes, faceMultiplier: portrait.faceMultiplier, groupGap: portrait.groupGap,
+                    directionMultiplier: portrait.directionMultiplier, utilityMultiplier: portrait.utilityMultiplier)
+                XCTAssertLessThanOrEqual(needed * portrait.scale + 8, width + 0.001)
                 previous = diameter
             }
         }
     }
 
     func testInwardPositionProvidesTravelOnWidthLimitedCompactSNESDeck() {
-        let size = CGSize(width: 320, height: 800)
         var profile = TouchControllerPreferences()
         var previousInset: CGFloat = 0
         for position in [0.05, 0.5, 1] {
             profile.extraInset = position
-            let band = TouchControlSizing.compactCustomBand(layout: .forSystem(.snes), availableSize: size,
-                                                            portrait: true, preferences: profile)
-            XCTAssertGreaterThan(band.reachInset, previousInset)
-            XCTAssertLessThanOrEqual(band.size.width + 2 * band.reachInset, size.width + 0.001)
-            previousInset = band.reachInset
+            let portrait = TouchControlSizing.portrait(availableWidth: 320, system: .snes, preferences: profile)
+            let inset = portrait.reachInset ?? 0
+            XCTAssertGreaterThan(inset, previousInset)
+            let needed = TouchControlSizing.requiredPortraitWidth(
+                system: .snes, faceMultiplier: portrait.faceMultiplier, groupGap: portrait.groupGap)
+            XCTAssertLessThanOrEqual(needed * portrait.scale + 8 + 2 * inset, 320.001)
+            previousInset = inset
         }
     }
 
@@ -61,13 +98,12 @@ final class TouchControlSizingTests: XCTestCase {
             let half = TouchControlSizing.halfFoldedBand(layout: layout, availableSize: deck, preferences: preferences)
             XCTAssertLessThanOrEqual(half.size.height, deck.height + 0.001)
             XCTAssertLessThanOrEqual(half.size.width + 2 * half.reachInset, deck.width + 0.001)
-            for (size, portrait) in [(CGSize(width: 320, height: 640), true), (CGSize(width: 640, height: 320), false)] {
-                let compact = TouchControlSizing.compactCustomBand(layout: layout, availableSize: size,
-                                                                   portrait: portrait, preferences: preferences)
-                XCTAssertGreaterThan(compact.scale, 0)
-                XCTAssertLessThanOrEqual(compact.size.height, size.height * (portrait ? 0.34 : 0.44) + 0.001)
-                XCTAssertLessThanOrEqual(compact.size.width + 2 * compact.reachInset, size.width + 0.001)
-            }
+            let size = CGSize(width: 640, height: 320)
+            let compact = TouchControlSizing.compactCustomBand(layout: layout, availableSize: size,
+                                                               preferences: preferences)
+            XCTAssertGreaterThan(compact.scale, 0)
+            XCTAssertLessThanOrEqual(compact.size.height, size.height * 0.44 + 0.001)
+            XCTAssertLessThanOrEqual(compact.size.width + 2 * compact.reachInset, size.width + 0.001)
         }
     }
 

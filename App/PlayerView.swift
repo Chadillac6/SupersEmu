@@ -156,7 +156,8 @@ struct PlayerView: View {
             let scale = sceneGeometry.usesPortraitTouchControls
                 ? TouchControlSizing.portrait(availableWidth: width, system: system, buttonSize: preferences.size).scale
                 : TouchControlSizing.landscapeScale(availableWidth: width, system: system, buttonSize: preferences.size)
-            let actualScale = preferences.usesCustomGeometry ? compactBand(width: width, preferences: preferences).scale : scale
+            let actualScale = preferences.usesCustomGeometry && !sceneGeometry.usesPortraitTouchControls
+                ? compactBand(width: width, preferences: preferences).scale : scale
             session.recordEvent("touch-controls width=\(Int(width)) scale=\(String(format: "%.2f", actualScale))")
         }
         .defersSystemGestures(on: .all)
@@ -371,7 +372,7 @@ struct PlayerView: View {
     private func compactBand(width: CGFloat, preferences: TouchControllerPreferences) -> TouchControlSizing.UnfoldedBand {
         TouchControlSizing.compactCustomBand(layout: session.input.layout,
             availableSize: CGSize(width: width, height: sceneGeometry.usableBounds.height),
-            portrait: sceneGeometry.usesPortraitTouchControls, preferences: preferences)
+            preferences: preferences)
     }
     #endif
 
@@ -397,7 +398,8 @@ struct PlayerView: View {
                         .transition(.identity)
                 } else {
                     let width = playerWidth > 0 ? playerWidth : 375
-                    let band = preferences.usesCustomGeometry ? compactBand(width: width, preferences: preferences) : nil
+                    let band = preferences.usesCustomGeometry && !sceneGeometry.usesPortraitTouchControls
+                        ? compactBand(width: width, preferences: preferences) : nil
                     TouchControls(input: session.input, availableWidth: width, preferences: preferences, band: band,
                                   touchReset: session.touchReset)
                         .containerRelativeFrame(.horizontal)
