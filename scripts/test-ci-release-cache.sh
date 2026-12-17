@@ -74,3 +74,12 @@ echo 'PASS: committed project inputs, dangling symlinks, and uninitialized submo
 args="$(SUPERSEMU_RELEASE_COMPILATION_CACHE='build/release-mac/CompilationCache.noindex' release_compiler_cache_args)"
 [[ "$args" == 'CLANG_ENABLE_COMPILE_CACHE=YES'$'\n'"COMPILATION_CACHE_CAS_PATH=$PWD/build/release-mac/CompilationCache.noindex"$'\n''COMPILATION_CACHE_LIMIT_SIZE=1G' ]]
 echo 'PASS: optional release cache points Xcode at bounded compiler outputs outside DerivedData'
+
+(
+  temp_dir="$(mktemp -d "${TMPDIR:-/tmp}/ci-flycast-font-test.XXXXXX")"
+  trap 'rm -rf "$temp_dir"' EXIT
+  printf '\x00\x27\xff' > "$temp_dir/font.zip"
+  bash scripts/generate-flycast-bios-font.sh "$temp_dir/font.zip" "$temp_dir/se_flycast_bios_font.inc"
+  [[ "$(tr -d '[:space:]' < "$temp_dir/se_flycast_bios_font.inc")" == '0x00,0x27,0xff' ]]
+)
+echo 'PASS: Flycast BIOS font generator preserves the binary bytes as a compiler-visible include'

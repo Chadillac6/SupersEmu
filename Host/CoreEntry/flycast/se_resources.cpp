@@ -5,7 +5,7 @@
 
 namespace {
 const unsigned char kBiosFontZip[] = {
-#embed "fonts/biosfont.bin.zip"
+#include "se_flycast_bios_font.inc"
 };
 }
 
