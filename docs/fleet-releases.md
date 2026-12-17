@@ -41,6 +41,18 @@ The first run fills the caches; later runs can reuse matching core compilations.
 signing files, test products, and notarized or exported releases are not cached.
 Use the cache action and Xcode build timing summary in each release log to compare runs.
 
+| Main Fleet run | Mac job / build + notarize | TestFlight job / archive | Restore / save |
+| --- | --- | --- | --- |
+| Before: [49913101237](https://github.com/Chadillac6/SupersEmu/actions/runs/49913101237) | 31:38 / 31:16 | 13:31 / 10:31 | No compiler cache |
+| Cold: [49977552024](https://github.com/Chadillac6/SupersEmu/actions/runs/49977552024) | 31:42 / 30:51 | 16:31 / 12:50 | Both missed and saved |
+| Warm: pending a new main run | — | — | — |
+
+As expected on the cold run, Xcode reported 0% hits for both Mac (0/3,143) and
+iOS (0/1,414). Saved keys:
+
+- Mac: `fleet-release-clang-v2-macosx-ARM64-17C52-25C57-c996d993669c2d7bf205847922739a1bc898514b`
+- iOS: `fleet-release-clang-v2-iphoneos-ARM64-27B52-24B8118-c996d993669c2d7bf205847922739a1bc898514b`
+
 If GitHub confirms that the TestFlight job did not acquire a runner, the retry
 workflow waits for the Fleet attempt to finish, then backs off for one, two, or
 four minutes before requesting a retry of failed jobs. It retries at most three
