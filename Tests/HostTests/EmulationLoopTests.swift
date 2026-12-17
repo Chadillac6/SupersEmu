@@ -160,11 +160,14 @@ final class EmulationLoopTests: XCTestCase {
             nonthrowing.fulfill()
         }
         DispatchQueue.global().async {
+            defer { throwing.fulfill() }
             let operation: (SELibretroHost?) throws -> Int = { _ in 1 }
-            XCTAssertThrowsError(try loop.perform(operation)) {
-                XCTAssertEqual($0 as? EmulationLoopError, .stopped)
+            do {
+                _ = try loop.perform(operation)
+                XCTFail("Expected a stopped-loop error")
+            } catch {
+                XCTAssertEqual(error as? EmulationLoopError, .stopped)
             }
-            throwing.fulfill()
         }
         wait(for: [nonthrowing, throwing], timeout: 5)
     }
