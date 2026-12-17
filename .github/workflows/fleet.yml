@@ -171,7 +171,7 @@ jobs:
             echo 'Expected exactly one .xctestrun file from the iOS build' >&2
             exit 1
           fi
-          xcodebuild test-without-building -xctestrun "${test_runs[0]}" \
+          xcodebuild test-without-building -xctestrun "${test_runs[0]}" -collect-test-diagnostics never \
             -destination "id=$IPHONE" -destination "id=$IPAD" -resultBundlePath build/ci-ios-tests.xcresult
       - name: Keep failed test results
         if: failure()

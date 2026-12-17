@@ -5,8 +5,9 @@ iOS host/input tests for PRs. `Build and test iOS app` builds the iOS app and it
 bundles once, then runs them on an iPhone and an iPad simulator (newest runtime up to
 the Xcode SDK, picked by `scripts/ci-ios-simulators.sh`, which keeps both on one runtime
 when it can). The simulators boot after the build (booting during it stalls xcodebuild),
-the boot step logs how long it waited for them, test results are uploaded only when the
-job fails, and the simulators are shut down before the job ends. It runs in parallel with
+the boot step logs how long it waited for them, and the simulators are shut down before
+the job ends. Failed jobs keep the test result bundle without collecting a simulator
+sysdiagnose. It runs in parallel with
 the Mac and server tests and the Ubuntu CI/release script tests. The
 `Mac and server checks` gate requires all three jobs to pass.
 New commits cancel superseded PR runs. PR jobs have read-only tokens and no
