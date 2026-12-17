@@ -2,7 +2,7 @@
 # Prints iphone=<udid> and ipad=<udid> (for $GITHUB_OUTPUT) from installed iOS runtimes
 # no newer than the selected Xcode's simulator SDK. SDKs with reserved regions require iPhone Duo;
 # its iPad comes from the same runtime when that runtime has one.
-# Starts booting both devices so they are ready for the test run.
+# Boots both devices in parallel and waits until they are ready for the test run.
 #   scripts/ci-ios-simulators.sh [simctl-devices.json sdk-version]   # replaces simctl/xcrun (tests)
 set -euo pipefail
 if [ $# -gt 0 ]; then
@@ -39,7 +39,31 @@ else:
     phone = "iPhone Duo" if requires_duo else "iPhone"
     sys.exit(f"No compatible {phone} and iPad simulators for SDK {sys.argv[2]}")
 ' "$devices" "$sdk")"
-echo "$picked"
 if [ $# -eq 0 ]; then
-  while IFS='=' read -r _ udid; do nohup xcrun simctl boot "$udid" >/dev/null 2>&1 & done <<<"$picked"
+  boot_and_wait() {
+    local udid="$1" output status
+    if output="$(xcrun simctl bootstatus "$udid" -b 2>&1)"; then
+      return 0
+    else
+      status=$?
+    fi
+    case "$output" in
+      *"Unable to boot device in current state: Booted")
+        xcrun simctl bootstatus "$udid" >/dev/null ;;
+      *)
+        printf 'Simulator %s: %s\n' "$udid" "$output" >&2
+        return "$status" ;;
+    esac
+  }
+  start=$SECONDS
+  boots=()
+  while IFS='=' read -r _ udid; do
+    boot_and_wait "$udid" &
+    boots+=("$!")
+  done <<<"$picked"
+  status=0
+  for pid in "${boots[@]}"; do wait "$pid" || status=$?; done
+  [ "$status" = 0 ] || exit "$status"
+  echo "Simulators ready after $((SECONDS - start))s of waiting" >&2
 fi
+echo "$picked"

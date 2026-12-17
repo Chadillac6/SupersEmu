@@ -171,9 +171,6 @@ jobs:
             echo 'Expected exactly one .xctestrun file from the iOS build' >&2
             exit 1
           fi
-          SECONDS=0
-          for udid in "$IPHONE" "$IPAD"; do xcrun simctl bootstatus "$udid" -b >/dev/null; done
-          echo "Simulators ready after ${SECONDS}s of waiting"
           xcodebuild test-without-building -xctestrun "${test_runs[0]}" \
             -destination "id=$IPHONE" -destination "id=$IPAD" -resultBundlePath build/ci-ios-tests.xcresult
       - name: Keep failed test results
