@@ -250,12 +250,16 @@ jobs:
           fetch-depth: 0
       - name: Identify release compiler cache
         id: compiler_cache
+        continue-on-error: true
         run: bash scripts/ci-release-cache-key.sh macosx >> "$GITHUB_OUTPUT"
-      - name: Cache Mac release compiler outputs
-        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4
+      - name: Restore Mac release compiler cache
+        id: compiler_cache_restore
+        if: steps.compiler_cache.outcome == 'success'
+        continue-on-error: true
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4
         with:
           path: ${{ env.SUPERSEMU_RELEASE_COMPILATION_CACHE }}
-          key: ${{ steps.compiler_cache.outputs.prefix }}${{ steps.compiler_cache.outputs.cores }}-${{ hashFiles('project.yml', 'Config/*.xcconfig', 'Host/**', 'Server/Package.resolved') }}
+          key: ${{ steps.compiler_cache.outputs.key }}
           restore-keys: ${{ steps.compiler_cache.outputs.prefix }}
       - name: Install XcodeGen
         run: brew install xcodegen
@@ -270,6 +274,7 @@ jobs:
         run: scripts/ci-signing.sh
       - name: Build and notarize universal Mac release
         env:
+          SUPERSEMU_RELEASE_COMPILATION_CACHE: ${{ steps.compiler_cache_restore.outcome == 'success' && env.SUPERSEMU_RELEASE_COMPILATION_CACHE || '' }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
         run: scripts/release-mac.sh
@@ -286,6 +291,13 @@ jobs:
       - name: Remove temporary signing credentials
         if: always()
         run: scripts/ci-signing.sh cleanup
+      - name: Save Mac release compiler cache
+        if: steps.compiler_cache_restore.outcome == 'success' && steps.compiler_cache_restore.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4
+        with:
+          path: ${{ env.SUPERSEMU_RELEASE_COMPILATION_CACHE }}
+          key: ${{ steps.compiler_cache.outputs.key }}
   testflight:
     name: Upload iOS build to TestFlight
     if: github.ref == 'refs/heads/main'
@@ -308,12 +320,16 @@ jobs:
           persist-credentials: false
       - name: Identify release compiler cache
         id: compiler_cache
+        continue-on-error: true
         run: bash scripts/ci-release-cache-key.sh iphoneos >> "$GITHUB_OUTPUT"
-      - name: Cache iOS release compiler outputs
-        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4
+      - name: Restore iOS release compiler cache
+        id: compiler_cache_restore
+        if: steps.compiler_cache.outcome == 'success'
+        continue-on-error: true
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4
         with:
           path: ${{ env.SUPERSEMU_RELEASE_COMPILATION_CACHE }}
-          key: ${{ steps.compiler_cache.outputs.prefix }}${{ steps.compiler_cache.outputs.cores }}-${{ hashFiles('project.yml', 'Config/*.xcconfig', 'Host/**', 'Server/Package.resolved') }}
+          key: ${{ steps.compiler_cache.outputs.key }}
           restore-keys: ${{ steps.compiler_cache.outputs.prefix }}
       - name: Install XcodeGen
         run: brew install xcodegen
@@ -328,6 +344,7 @@ jobs:
         run: scripts/ci-signing.sh
       - name: Archive iOS app
         env:
+          SUPERSEMU_RELEASE_COMPILATION_CACHE: ${{ steps.compiler_cache_restore.outcome == 'success' && env.SUPERSEMU_RELEASE_COMPILATION_CACHE || '' }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           SUPERSEMU_IOS_STAGE: archive
@@ -347,3 +364,10 @@ jobs:
       - name: Remove temporary signing credentials
         if: always()
         run: scripts/ci-signing.sh cleanup
+      - name: Save iOS release compiler cache
+        if: steps.compiler_cache_restore.outcome == 'success' && steps.compiler_cache_restore.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4
+        with:
+          path: ${{ env.SUPERSEMU_RELEASE_COMPILATION_CACHE }}
+          key: ${{ steps.compiler_cache.outputs.key }}
