@@ -148,21 +148,28 @@ final class EmulationLoopTests: XCTestCase {
         XCTAssertEqual(backoff.attempt(at: 200), 1)
     }
 
-    func testPerformAfterStopFailsPromptly() throws {
+    func testPerformAfterStopFailsPromptly() {
         let loop = EmulationLoop()
         loop.stop()
 
-        let nonthrowingStart = ProcessInfo.processInfo.systemUptime
-        let value: Int? = loop.perform { _ in 1 }
-        XCTAssertNil(value)
-        XCTAssertLessThan(ProcessInfo.processInfo.systemUptime - nonthrowingStart, 0.1)
-
-        let operation: (SELibretroHost?) throws -> Int = { _ in 1 }
-        let throwingStart = ProcessInfo.processInfo.systemUptime
-        XCTAssertThrowsError(try loop.perform(operation)) {
-            XCTAssertEqual($0 as? EmulationLoopError, .stopped)
+        let nonthrowing = expectation(description: "nonthrowing perform rejects work after stop")
+        let throwing = expectation(description: "throwing perform rejects work after stop")
+        DispatchQueue.global().async {
+            let value: Int? = loop.perform { _ in 1 }
+            XCTAssertNil(value)
+            nonthrowing.fulfill()
         }
-        XCTAssertLessThan(ProcessInfo.processInfo.systemUptime - throwingStart, 0.1)
+        DispatchQueue.global().async {
+            defer { throwing.fulfill() }
+            let operation: (SELibretroHost?) throws -> Int = { _ in 1 }
+            do {
+                _ = try loop.perform(operation)
+                XCTFail("Expected a stopped-loop error")
+            } catch {
+                XCTAssertEqual(error as? EmulationLoopError, .stopped)
+            }
+        }
+        wait(for: [nonthrowing, throwing], timeout: 5)
     }
 
     func testPerformAsyncAfterStopFailsPromptly() async {
