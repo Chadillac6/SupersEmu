@@ -42,4 +42,46 @@ run_case 'fails when the SDK requires Duo but only older devices are available' 
 run_case 'falls back to an older runtime' 18.6 0 $'iphone=P18\nipad=T18'
 run_case 'fails without an iPhone and iPad pair' 17.0 1 ''
 
+xcrun() {
+  case "$*" in
+    'simctl list devices available --json') cat "$DEVICES_JSON" ;;
+    '--sdk iphonesimulator --show-sdk-version') echo 27.2 ;;
+    'simctl bootstatus P272 -b')
+      if [ "$BOOT_SCENARIO" = genuine-error ]; then
+        echo 'Device boot failed: runtime unavailable' >&2
+      else
+        printf '%s\n' 'Device boot failed' 'Unable to boot device in current state: Booted' >&2
+      fi
+      return 149 ;;
+    'simctl bootstatus P272')
+      if [ "$BOOT_SCENARIO" = wait-error ]; then
+        echo 'Device readiness failed' >&2
+        return 42
+      fi
+      echo P272 >> "$READY_LOG" ;;
+    'simctl bootstatus T272 -b') echo T272 >> "$READY_LOG" ;;
+    *) echo "Unexpected xcrun arguments: $*" >&2; return 1 ;;
+  esac
+}
+export -f xcrun
+
+run_boot_case() {
+  local scenario="$1" expected_status="$2" expected_ready="$3" output expected_output='' status=0
+  if [ "$expected_status" = 0 ]; then expected_output=$'iphone=P272\nipad=T272'; fi
+  : > "$temp_dir/ready"
+  output="$(DEVICES_JSON="$temp_dir/devices.json" READY_LOG="$temp_dir/ready" \
+    BOOT_SCENARIO="$scenario" "$script" 2>"$temp_dir/boot-errors")" || status=$?
+  if [ "$status" = "$expected_status" ] && [ "$output" = "$expected_output" ] &&
+    [ "$(sort "$temp_dir/ready")" = "$expected_ready" ]; then
+    echo "PASS: $4"
+  else
+    echo "FAIL: $4 (exit $status, output: ${output//$'\n'/ })"
+    failures=$((failures + 1))
+  fi
+}
+
+run_boot_case already-booted 0 $'P272\nT272' 'waits for an already-booted simulator without rebooting it'
+run_boot_case genuine-error 149 T272 'propagates a real boot failure even with the same exit code'
+run_boot_case wait-error 42 T272 'propagates a readiness failure after an already-booted response'
+
 [ "$failures" = 0 ]
