@@ -12,6 +12,8 @@ struct Tokens: AsyncParsableCommand {
         @Option(help: "Name, e.g. openclaw.") var name: String
         @Option(help: "Comma-separated scopes: \(Scope.allCases.map(\.rawValue).joined(separator: ", ")). Repeatable.")
         var scope: [String]
+        @Option(name: .customLong("player-id"), help: "Issue a freezes:read-only token for this player ID.")
+        var playerID: String?
         @OptionGroup var connection: Connection
 
         var scopes: [Scope] {
@@ -30,12 +32,15 @@ struct Tokens: AsyncParsableCommand {
 
         func validate() throws {
             if name.trimmingCharacters(in: .whitespaces).isEmpty { throw ValidationError("--name must not be empty") }
+            if let playerID, try playerID.isEmpty || scopes != [.freezesRead] {
+                throw ValidationError("--player-id requires a player ID and only --scope freezes:read")
+            }
             if try scopes.isEmpty { throw ValidationError("At least one --scope is required") }
         }
 
         func run() async throws {
             try await CLIOutput.run(json: connection.json) {
-                let info = try await connection.client().createToken(CreateTokenRequest(name: name, scopes: try scopes))
+                let info = try await connection.client().createToken(CreateTokenRequest(name: name, scopes: try scopes, playerID: playerID))
                 if connection.json { return try CLIOutput.json(info) }
                 // stdout is just the token so `TOKEN=$(supersemu tokens create ...)` works.
                 CLIOutput.stderr("Created token \(info.name) (\(info.id)) [\(info.scopes.map(\.rawValue).joined(separator: ","))]. Store it now; it is not shown again.")

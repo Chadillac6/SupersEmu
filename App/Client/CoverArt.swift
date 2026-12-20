@@ -1,11 +1,7 @@
 import SwiftUI
 import Observation
 import SupersEmuKit
-#if os(macOS)
-import AppKit
-#else
-import UIKit
-#endif
+import ImageIO
 
 @MainActor @Observable
 final class ArtworkRevision {
@@ -47,7 +43,9 @@ struct CoverArt: View {
             }
             .clipShape(RoundedRectangle(cornerRadius: 12))
             .contentShape(RoundedRectangle(cornerRadius: 12))
-            .task(id: ArtworkCache.taskID(item.coverPath, server)) {
+            .task(id: "\(item.id)|\(ArtworkCache.taskID(item.coverPath, server))") {
+                guard !Task.isCancelled else { return }
+                image = nil
                 await ArtworkCache.load(item.coverPath, key: item.id, server: server) { image = $0 }
             }
     }
@@ -58,6 +56,7 @@ struct WideArt: View {
     @Environment(ServerSession.self) private var server
     let item: LibraryItem
     var preferCover = false
+    var onArtworkReady: (() -> Void)? = nil
     /// Widest the sharp cover gets in a hero, leaving the rest of the card for its text.
     static let heroCoverFraction: CGFloat = 0.42
     @State private var hero: Image?
@@ -87,13 +86,22 @@ struct WideArt: View {
             .clipped()
             // Clipping the pixels alone does not clip SwiftUI mouse hit testing.
             .contentShape(Rectangle())
-            .task(id: ArtworkCache.taskID(preferCover ? item.coverPath : item.heroPath ?? item.coverPath, server)) {
+            .task(id: "\(item.id)|\(preferCover)|\(ArtworkCache.taskID(item.heroPath, server))|\(item.coverPath ?? "")") {
+                guard !Task.isCancelled else { return }
                 hero = nil
                 cover = nil
                 if !preferCover {
-                    await ArtworkCache.load(item.heroPath, key: ArtworkCache.key(item.id, item.heroPath), server: server) { hero = $0 }
+                    await ArtworkCache.load(item.heroPath, key: ArtworkCache.key(item.id, item.heroPath), server: server) {
+                        onArtworkReady?()
+                        hero = $0
+                    }
                 }
-                if hero == nil { await ArtworkCache.load(item.coverPath, key: item.id, server: server) { cover = $0 } }
+                if !Task.isCancelled, hero == nil {
+                    await ArtworkCache.load(item.coverPath, key: item.id, server: server) {
+                        onArtworkReady?()
+                        cover = $0
+                    }
+                }
             }
     }
 }
@@ -115,7 +123,9 @@ struct RemoteArtwork<Placeholder: View>: View {
                 placeholder()
             }
         }
-        .task(id: ArtworkCache.taskID(path, server)) {
+        .task(id: "\(gameID)|\(ArtworkCache.taskID(path, server))") {
+            guard !Task.isCancelled else { return }
+            image = nil
             await ArtworkCache.load(path, key: ArtworkCache.key(gameID, path), server: server) { image = $0 }
         }
     }
@@ -144,31 +154,41 @@ enum ArtworkCache {
 
     /// Reruns artwork tasks on reconnect, so art that couldn't load offline appears.
     @MainActor static func taskID(_ path: String?, _ server: ServerSession) -> String {
-        "\(path ?? "")|\(server.isOnline)|\(ArtworkRevision.shared.value)"
+        "\(path ?? "")|\(server.credential?.deviceID ?? "")|\(server.isOnline)|\(ArtworkRevision.shared.value)"
     }
 
-    @MainActor private static var revalidated = Set<String>()
+    private static let disk = ArtworkDisk()
 
     /// Pull to refresh: art is fetched again as views next load it.
     @MainActor static func revalidateAll() {
-        revalidated.removeAll()
         ArtworkRevision.shared.increment()
     }
 
     /// The disk copy straight away (works offline), then once per launch the server's, as replaced art keeps its path.
     @MainActor static func load(_ path: String?, key: String, server: ServerSession, show: (Image?) -> Void) async {
-        guard let path, let file = fileURL(forKey: key) else { return show(nil) }
-        let cached = try? Data(contentsOf: file)
-        let cachedImage = cached.flatMap(image(from:))
-        show(cachedImage)
-        if !server.isOnline { revalidated.removeAll() }
-        guard server.isOnline, cachedImage == nil || !revalidated.contains(key) else { return }
-        guard let data = try? await server.data(atPath: path), let image = image(from: data) else { return }
-        revalidated.insert(key)
-        guard data != cached else { return }
-        try? FileManager.default.createDirectory(at: AppPaths.covers, withIntermediateDirectories: true)
-        try? data.write(to: file, options: .atomic)
-        show(image)
+        guard !Task.isCancelled, let path else { return }
+        let request = taskID(path, server)
+        guard let cached = await disk.read(key: key, request: request, online: server.isOnline),
+              !Task.isCancelled, request == taskID(path, server) else { return }
+        if let image = cached.image { show(Image(decorative: image, scale: 1)) }
+        guard server.isOnline, !cached.revalidated,
+              let data = try? await server.data(atPath: path),
+              !Task.isCancelled, request == taskID(path, server),
+              let image = await disk.update(data, cached: cached, key: key, request: request),
+              !Task.isCancelled, request == taskID(path, server) else { return }
+        show(Image(decorative: image, scale: 1))
+    }
+
+    /// Looking up the newest valid screenshot can hash several full save states.
+    @concurrent static func saveScreenshot(for id: String) async -> CGImage? {
+        guard !Task.isCancelled,
+              let url = SaveSlotStore(directory: AppPaths.stateDirectory(for: id)).latestScreenshotURL(),
+              !Task.isCancelled, let data = try? Data(contentsOf: url) else { return nil }
+        return decode(data)
+    }
+
+    @concurrent static func remoteScreenshot(_ data: Data) async -> CGImage? {
+        decode(data)
     }
 
     static func palette(_ id: String) -> [Color] {
@@ -179,11 +199,59 @@ enum ArtworkCache {
         ]
     }
 
-    static func image(from data: Data) -> Image? {
-        #if os(macOS)
-        NSImage(data: data).map { Image(nsImage: $0) }
-        #else
-        UIImage(data: data).map { Image(uiImage: $0) }
-        #endif
+    /// ImageIO prepares pixels (including EXIF orientation) before SwiftUI sees the image.
+    fileprivate static func decode(_ data: Data) -> CGImage? {
+        guard !Task.isCancelled, let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        let options: [CFString: Any] = [
+            // Limit decoded memory for oversized server artwork.
+            kCGImageSourceThumbnailMaxPixelSize: 2048,
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true
+        ]
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+    }
+}
+
+/// Serialize reads and atomic replacements so a slow response cannot overwrite a newer request.
+private actor ArtworkDisk {
+    struct Cached {
+        let file: URL
+        let data: Data?
+        let image: CGImage?
+        let revalidated: Bool
+    }
+
+    private var latest: [String: String] = [:]
+    private var validated: [String: String] = [:]
+
+    func read(key: String, request: String, online: Bool) -> Cached? {
+        guard !Task.isCancelled, let file = ArtworkCache.fileURL(forKey: key) else { return nil }
+        latest[key] = request
+        if !online { validated.removeAll() }
+        let data = try? Data(contentsOf: file)
+        let image = data.flatMap(ArtworkCache.decode)
+        return Cached(file: file, data: data, image: image, revalidated: image != nil && validated[key] == request)
+    }
+
+    func update(_ data: Data, cached: Cached, key: String, request: String) -> CGImage? {
+        guard !Task.isCancelled, latest[key] == request else { return nil }
+        if validated[key] == request, let current = try? Data(contentsOf: cached.file),
+           let image = ArtworkCache.decode(current) {
+            return image
+        }
+        if cached.image != nil, cached.data == data {
+            validated[key] = request
+            return nil
+        }
+        guard let image = ArtworkCache.decode(data), !Task.isCancelled else { return nil }
+        do {
+            try FileManager.default.createDirectory(at: AppPaths.covers, withIntermediateDirectories: true)
+            try data.write(to: cached.file, options: .atomic)
+            validated[key] = request
+        } catch {
+            // Still show the fetched image and retry caching next time.
+        }
+        return image
     }
 }

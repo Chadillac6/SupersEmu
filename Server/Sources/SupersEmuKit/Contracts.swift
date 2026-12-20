@@ -203,7 +203,13 @@ public struct DeviceInfo: Codable, Sendable, Equatable, Identifiable {
 public struct CreateTokenRequest: Codable, Sendable, Equatable {
     public var name: String
     public var scopes: [Scope]
-    public init(name: String, scopes: [Scope]) { self.name = name; self.scopes = scopes }
+    /// Only for a local administrator issuing a freeze-only reader for a player.
+    public var playerID: String?
+    public init(name: String, scopes: [Scope], playerID: String? = nil) {
+        self.name = name
+        self.scopes = scopes
+        self.playerID = playerID
+    }
 }
 
 public struct TokenInfo: Codable, Sendable, Equatable, Identifiable {
@@ -359,9 +365,9 @@ extension APIClient {
     public func devices() async throws -> [DeviceInfo] { try await get("/v1/admin/devices") }
     public func revokeDevice(_ id: String) async throws -> DeviceInfo { try await send("DELETE", "/v1/admin/devices/\(id)", body: Optional<String>.none) }
     public func revokeCurrentDevice() async throws -> DeviceInfo { try await send("DELETE", "/v1/devices/self", body: Optional<String>.none) }
-    public func tokens() async throws -> [TokenInfo] { try await get("/v1/admin/tokens") }
+    public func tokens() async throws -> [TokenInfo] { try await get("/v1/admin/tokens?includeFreezeScope=1") }
     public func createToken(_ request: CreateTokenRequest) async throws -> TokenInfo { try await send("POST", "/v1/admin/tokens", body: request) }
-    public func revokeToken(_ id: String) async throws -> TokenInfo { try await send("DELETE", "/v1/admin/tokens/\(id)", body: Optional<String>.none) }
+    public func revokeToken(_ id: String) async throws -> TokenInfo { try await send("DELETE", "/v1/admin/tokens/\(id)?includeFreezeScope=1", body: Optional<String>.none) }
 
     public func saves(gameID: String) async throws -> SaveListResponse { try await get("/v1/saves/\(gameID)") }
     /// Body is the raw save bytes. Query: `slot`, `parent`, `core`, `coreVersion`.

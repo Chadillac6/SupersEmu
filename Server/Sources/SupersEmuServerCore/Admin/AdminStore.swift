@@ -280,16 +280,29 @@ extension ServerStore {
         return user
     }
 
-    /// Creates an API token owned by the caller. The result carries the plaintext token (only here).
-    public func createAPIToken(by auth: AuthContext, name: String, scopes: [Scope]) throws -> TokenInfo {
+    /// Tokens belong to the caller except for explicitly delegated player freeze readers.
+    public func createAPIToken(by auth: AuthContext, name: String, scopes: [Scope], playerID: String? = nil) throws -> TokenInfo {
         let token = Self.newToken(prefix: "sek_")
         let id = UUID().uuidString.lowercased()
         let scopeList = scopes.map(\.rawValue).joined(separator: ",")
         return try db.write { db in
+            if let playerID {
+                try auth.requireAdmin()
+                try auth.require(.usersAdmin)
+                try auth.require(.freezesRead)
+                guard scopes == [.freezesRead] else {
+                    throw HTTPError(.forbidden, message: "Player tokens require freezes:read alone")
+                }
+                guard try Row.fetchOne(db, sql: "SELECT id FROM users WHERE id = ? AND role = 'player' AND revoked_at IS NULL",
+                                       arguments: [playerID]) != nil else {
+                    throw HTTPError(.notFound, message: "No active player")
+                }
+            }
+            let owner = playerID ?? auth.user.id
             try db.execute(sql: """
                 INSERT INTO api_tokens (id, owner_user_id, name, scopes, token_hash, created_at) VALUES (?, ?, ?, ?, ?, ?)
-                """, arguments: [id, auth.user.id, name, scopeList, Self.hash(token), Date()])
-            try Self.insertAudit(db, auth, action: "token.create", detail: "\(id) \(name) [\(scopeList)]")
+                """, arguments: [id, owner, name, scopeList, Self.hash(token), Date()])
+            try Self.insertAudit(db, auth, action: "token.create", detail: "\(id) \(name) [\(scopeList)] owner=\(owner)")
             guard let row = try Row.fetchOne(db, sql: Self.tokenColumns + " WHERE id = ?", arguments: [id]) else {
                 throw DatabaseError(message: "token \(id) missing after insert")
             }

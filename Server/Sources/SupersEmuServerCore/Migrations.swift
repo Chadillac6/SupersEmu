@@ -111,5 +111,6 @@ public enum ServerMigrations {
         MetadataMigrations.registerLibretroUnmatchedRecovery(&migrator)
         MetadataMigrations.registerSearchYear(&migrator)
         LibraryMigrations.registerIssueKinds(&migrator)
+        FreezeReports.registerMigration(&migrator)
     }
 }

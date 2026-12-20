@@ -1,7 +1,14 @@
 import SwiftUI
 
 struct DiagnosticsView: View {
+    @Environment(ServerSession.self) private var server
     var game: Game?
+
+    private var shareFreezes: Binding<Bool> {
+        Binding(
+            get: { server.freezeSharing.consent(for: server.credential?.deviceID) != nil },
+            set: { server.freezeSharing.setEnabled($0, deviceID: server.credential?.deviceID) })
+    }
 
     @AppStorage(DiagnosticsSettings.Key.showPerformanceOverlay)
     private var showPerformanceOverlay = DiagnosticsSettings.Default.showPerformanceOverlay
@@ -28,6 +35,14 @@ struct DiagnosticsView: View {
                     .accessibilityIdentifier("diagnostics-record-logs")
                 Toggle("Detailed core logging", isOn: $detailedCoreLogging)
                     .accessibilityIdentifier("diagnostics-detailed-core-logs")
+            }
+
+            Section {
+                Toggle("diagnostics.freezes.share".localized, isOn: shareFreezes)
+                    .disabled(!server.isPaired)
+                    .accessibilityIdentifier("diagnostics-share-freezes")
+            } footer: {
+                Text(server.isPaired ? "diagnostics.freezes.help".localized : "diagnostics.freezes.pair".localized)
             }
 
             Section {
@@ -62,7 +77,11 @@ struct DiagnosticsView: View {
                         ShareLink(item: file.url) {
                             VStack(alignment: .leading, spacing: 4) {
                                 HStack {
-                                    Text(file.gameTitle)
+                                    if file.url.lastPathComponent.hasPrefix("Freeze-") {
+                                        Text("diagnostics.freezes.title".localized)
+                                    } else {
+                                        Text(file.gameTitle)
+                                    }
                                     Spacer()
                                     Text(ByteCountFormatter.string(fromByteCount: file.size, countStyle: .file))
                                         .foregroundStyle(.secondary)

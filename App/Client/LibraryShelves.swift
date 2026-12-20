@@ -15,9 +15,9 @@ struct LibraryItem: Identifiable, Hashable {
     let size: Int64
     let addedAt: Date?
     let source: Source
-    let isDownloaded: Bool
+    var isDownloaded: Bool
     /// Set when the game can launch right now (local import or downloaded server game).
-    let playable: Game?
+    var playable: Game?
     let lastPlayed: Date?
     var heroPath: String?
     var logoPath: String?
@@ -33,6 +33,7 @@ struct LibraryItem: Identifiable, Hashable {
 
 /// What the Home screen shows for the selected console (nil is "All").
 struct HomeSections: Equatable {
+    static let empty = HomeSections(systems: [], currentlyPlaying: [], allGames: [], downloaded: [], notDownloaded: [])
     /// Consoles the library has, for the selector.
     var systems: [SystemID]
     /// Most recently played, else the newest game.

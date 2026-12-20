@@ -228,7 +228,20 @@ public enum ServerBootstrap {
     public static func ensureAdmin(store: ServerStore, displayName: String, rotateToken: Bool = false) throws -> (admin: UserInfo, wroteToken: Bool) {
         let admin = try store.adminUser() ?? store.createUser(displayName: displayName, role: .admin)
         let url = store.paths.adminToken
-        guard rotateToken || !FileManager.default.fileExists(atPath: url.path) else { return (admin, false) }
+        if !rotateToken, FileManager.default.fileExists(atPath: url.path) {
+            // Let an upgraded Mac mini issue a freezes:read token. Match the original full
+            // bootstrap credential by hash, since any bot can also be named "local-cli".
+            if let token = try? String(contentsOf: url, encoding: .utf8) {
+                try store.db.write { db in
+                    try db.execute(sql: """
+                        UPDATE api_tokens SET scopes = scopes || ?
+                        WHERE owner_user_id = ? AND token_hash = ? AND name = 'local-cli' AND revoked_at IS NULL
+                          AND scopes = 'library:read,library:write,users:admin,saves:read'
+                        """, arguments: ["," + Scope.freezesRead.rawValue, admin.id, ServerStore.hash(token)])
+                }
+            }
+            return (admin, false)
+        }
         let (tokenID, token) = try store.createAPIToken(ownerUserID: admin.id, name: "local-cli", scopes: Scope.allCases)
         let runningAsRoot = getuid() == 0
         // Prepared beside the real file and renamed over it, so a failed rotation keeps the old token file.

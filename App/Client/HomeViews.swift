@@ -153,17 +153,15 @@ struct HomeFeatureRow: View {
         }
         .padding(.horizontal, layout.contentPadding)
         .task(id: "\(featured.id)|\(ArtworkCache.taskID(featured.heroPath, server))") {
+            guard !Task.isCancelled else { return }
             screenshot = nil
             if let path = featured.heroPath {
                 await ArtworkCache.load(path, key: ArtworkCache.key(featured.id, path), server: server) {
                     screenshot = $0
                 }
             }
-            if screenshot == nil,
-               let url = SaveSlotStore(directory: AppPaths.stateDirectory(for: featured.id)).latestScreenshotURL(),
-               let data = try? Data(contentsOf: url),
-               let image = ArtworkCache.image(from: data) {
-                screenshot = image
+            if screenshot == nil, let image = await ArtworkCache.saveScreenshot(for: featured.id), !Task.isCancelled {
+                screenshot = Image(decorative: image, scale: 1)
             }
         }
     }
@@ -403,6 +401,7 @@ struct HomeHero: View {
         .accessibilityHint("Opens game details")
         .accessibilityAction { details() }
         .task(id: artworkTaskID) {
+            guard !Task.isCancelled else { return }
             screenshot = nil
             cover = nil
             if let path = item.heroPath {
@@ -410,13 +409,10 @@ struct HomeHero: View {
                     screenshot = $0
                 }
             }
-            if screenshot == nil,
-               let url = SaveSlotStore(directory: AppPaths.stateDirectory(for: item.id)).latestScreenshotURL(),
-               let data = try? Data(contentsOf: url),
-               let image = ArtworkCache.image(from: data) {
-                screenshot = image
+            if screenshot == nil, let image = await ArtworkCache.saveScreenshot(for: item.id), !Task.isCancelled {
+                screenshot = Image(decorative: image, scale: 1)
             }
-            if screenshot != nil {
+            if !Task.isCancelled, screenshot != nil {
                 await ArtworkCache.load(item.coverPath, key: item.id, server: server) {
                     cover = $0
                 }
@@ -575,7 +571,6 @@ struct CurrentlyPlayingRow: View {
 
 /// A sorted cover grid.
 struct GameGridSection: View {
-    @Environment(DownloadCenter.self) private var downloads
     @Environment(\.sceneGeometry) private var sceneGeometry
     let title: String
     let identifier: String
@@ -607,7 +602,7 @@ struct GameGridSection: View {
             .padding(.horizontal, padding)
             LazyVGrid(columns: columns, spacing: spacing) {
                 ForEach(games) { item in
-                    Button { select(item) } label: { GameCard(item: item, state: downloads.states[item.id]) }
+                    Button { select(item) } label: { GameCard(item: item) }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("game-card")
                         .accessibilityLabel(item.title)

@@ -23,6 +23,7 @@ final class ServerSession {
         case offline(String)
     }
 
+    let freezeSharing = FreezeSharing()
     private(set) var credential: ServerCredential?
     /// Home network / public internet / unreachable / signed out / certificate mismatch. Retries with backoff.
     private(set) var connection: ConnectionState
@@ -178,6 +179,7 @@ final class ServerSession {
     /// Saves a newly paired credential and switches this session to it, dropping the previous connection's state.
     private func commitPairing(_ credential: ServerCredential, at url: URL) async throws {
         try store.save(credential)
+        freezeSharing.setEnabled(false, deviceID: nil)
         generation += 1
         refreshTask?.cancel()
         refreshTask = nil
@@ -336,6 +338,7 @@ final class ServerSession {
     }
 
     func signOut() {
+        freezeSharing.setEnabled(false, deviceID: nil)
         // Queued saves belong to this account; never let the next pairing upload them.
         Task { await SaveSync.shared.engine.reset() }
         Task { await CheatLibrary.shared.engine.resetSync() }
