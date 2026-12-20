@@ -12,6 +12,7 @@ final class FreezeMonitor: @unchecked Sendable {
     private let threshold: TimeInterval
     private let store: FreezeLogStore
     private var timer: DispatchSourceTimer?
+    private var lastResponse = DispatchTime.now()
     private var ping: DispatchTime?
 
     init(main: DispatchQueue = .main, threshold: TimeInterval = 3, store: FreezeLogStore = .init()) {
@@ -25,7 +26,8 @@ final class FreezeMonitor: @unchecked Sendable {
         queue.async {
             self.stopTimer()
             let timer = DispatchSource.makeTimerSource(queue: self.queue)
-            timer.schedule(deadline: .now(), repeating: .milliseconds(500))
+            self.lastResponse = started
+            timer.schedule(deadline: .now())
             timer.setEventHandler { [weak self] in
                 guard let self, self.isStalled(started: started) else { return }
                 self.stopTimer()
@@ -49,21 +51,37 @@ final class FreezeMonitor: @unchecked Sendable {
 
     private func isStalled(started: DispatchTime) -> Bool {
         let now = DispatchTime.now()
-        // Keep just one outstanding ping, even if the UI never recovers.
-        if let ping { return now >= ping + threshold }
+        // Measure the gap between UI responses, including the time before the next probe.
+        if let ping {
+            let deadline = responseDeadline(for: ping)
+            if now >= deadline { return true }
+            timer?.schedule(deadline: deadline)
+            return false
+        }
         guard now < started + 30 else {
             stopTimer()
             return false
         }
+        let deadline = responseDeadline(for: now)
         ping = now
+        timer?.schedule(deadline: deadline)
         main.async { [weak self] in
-            guard let self else { return }
+            let responded = DispatchTime.now()
+            // Keep the timeout armed if the UI recovered after the deadline.
+            guard let self, responded < deadline else { return }
             self.queue.async {
-                // A late acknowledgement must not clear the next action’s ping.
-                if self.ping == now { self.ping = nil }
+                guard self.ping == now else { return }
+                self.ping = nil
+                self.lastResponse = responded
+                self.timer?.schedule(deadline: responded + min(0.5, self.threshold / 6))
             }
         }
         return false
+    }
+
+    private func responseDeadline(for probe: DispatchTime) -> DispatchTime {
+        // A delayed utility timer alone is not evidence that the main queue was blocked.
+        max(lastResponse + threshold, probe + threshold / 2)
     }
 
     func stop() {

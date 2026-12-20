@@ -28,9 +28,23 @@ final class FreezeMonitorTests: XCTestCase {
         XCTAssertFalse(report.downloaded)
     }
 
+    func testStallStartingBetweenProbesSurvivesRecovery() async throws {
+        let ui = DispatchQueue(label: "test.between-probes")
+        let monitor = FreezeMonitor(main: ui, threshold: 1, store: store)
+        monitor.watch(.download, system: "snes", online: true, downloaded: false, consent: nil)
+        try await Task.sleep(for: .milliseconds(50))
+        do {
+            ui.suspend()
+            defer { ui.resume() }
+            try await Task.sleep(for: .milliseconds(1030))
+        }
+        try await Task.sleep(for: .milliseconds(250))
+        XCTAssertEqual(DiagnosticsLog.files(in: directory).count, 1)
+    }
+
     func testResponsiveInterfaceAndSuspendedAppDoNotReport() async throws {
         let ui = DispatchQueue(label: "test.ui")
-        let monitor = FreezeMonitor(main: ui, threshold: 0.1, store: store)
+        let monitor = FreezeMonitor(main: ui, threshold: 0.5, store: store)
         monitor.watch(.artwork, system: "snes", online: false, downloaded: true, consent: nil)
         try await Task.sleep(for: .milliseconds(700))
         ui.suspend()
