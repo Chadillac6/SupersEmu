@@ -203,7 +203,13 @@ public struct DeviceInfo: Codable, Sendable, Equatable, Identifiable {
 public struct CreateTokenRequest: Codable, Sendable, Equatable {
     public var name: String
     public var scopes: [Scope]
-    public init(name: String, scopes: [Scope]) { self.name = name; self.scopes = scopes }
+    /// Only for a local administrator issuing a freeze-only reader for a player.
+    public var playerID: String?
+    public init(name: String, scopes: [Scope], playerID: String? = nil) {
+        self.name = name
+        self.scopes = scopes
+        self.playerID = playerID
+    }
 }
 
 public struct TokenInfo: Codable, Sendable, Equatable, Identifiable {

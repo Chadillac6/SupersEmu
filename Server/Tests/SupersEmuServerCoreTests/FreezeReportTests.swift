@@ -94,6 +94,24 @@ extension CoreTests {
         XCTAssertEqual(count, 0)
     }
 
+    func testPlayerReaderCannotGrantOtherScopesOrTargetAdmins() async throws {
+        let player = try store.createUser(displayName: "Alex", role: .player)
+        let full = try store.createAPIToken(ownerUserID: admin.id, name: "full", scopes: Scope.allCases).token
+        let narrow = try store.createAPIToken(ownerUserID: admin.id, name: "narrow", scopes: [.usersAdmin]).token
+        let read = CreateTokenRequest(name: "reader", scopes: [.freezesRead], playerID: player.id)
+        let mixed = CreateTokenRequest(name: "mixed", scopes: [.freezesRead, .savesRead], playerID: player.id)
+        let other = CreateTokenRequest(name: "other", scopes: [.freezesRead], playerID: admin.id)
+        try await app().test(.router) { client in
+            for (token, body, expected) in [(narrow, read, HTTPResponse.Status.forbidden), (full, mixed, .forbidden), (full, other, .notFound)] {
+                let headers: HTTPFields = [.authorization: "Bearer \(token)", .contentType: "application/json"]
+                try await client.execute(uri: "/v1/admin/tokens", method: .post, headers: headers,
+                                         body: ByteBuffer(data: try SupersEmuJSON.encoder().encode(body))) {
+                    XCTAssertEqual($0.status, expected)
+                }
+            }
+        }
+    }
+
     func testFreezeRetentionAndRetryArePerOwner() async throws {
         let player = try store.createUser(displayName: "Alex", role: .player)
         let playerDevice = try store.createDeviceToken(userID: player.id, deviceName: "Tablet").token

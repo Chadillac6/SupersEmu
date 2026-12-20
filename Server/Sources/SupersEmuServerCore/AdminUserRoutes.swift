@@ -110,7 +110,8 @@ func registerAdminUserRoutes(_ group: RouterGroup<SERequestContext>, store: Serv
         if let missing = scopes.first(where: { !auth.has($0) }) {
             throw HTTPError(.forbidden, message: "Caller lacks scope \(missing.rawValue)")
         }
-        return EditedResponse(status: .created, response: try store.createAPIToken(by: auth, name: name, scopes: scopes))
+        let token = try store.createAPIToken(by: auth, name: name, scopes: scopes, playerID: body.playerID)
+        return EditedResponse(status: .created, response: token)
     }
 
     admin.delete("tokens/:id") { request, context in

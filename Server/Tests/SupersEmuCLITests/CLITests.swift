@@ -217,6 +217,24 @@ final class CLIEndToEndTests: XCTestCase {
         }
     }
 
+    func testPlayerReaderThroughCLI() async throws {
+        let player = try store.createUser(displayName: "Alex", role: .player)
+        let phone = try store.createDeviceToken(userID: player.id, deviceName: "Tablet")
+        try await withServer { server in
+            let report = FreezeReport(id: UUID(), occurredAt: Date(timeIntervalSince1970: 1_790_000_000),
+                                      appVersion: "1.0", build: "2", platform: "iOS", system: "n64",
+                                      stage: "download", online: true, downloaded: false)
+            try await APIClient(baseURL: XCTUnwrap(URL(string: server)), token: phone.token).uploadFreezeReport(report)
+            try await self.expectExit(0, ["tokens", "create", "--name", "diagnosis", "--scope", "freezes:read",
+                                          "--player-id", player.id, "--server", server, "--token", self.adminToken!])
+            let reader = try XCTUnwrap(self.capture.out.first)
+            try await self.expectExit(0, ["diagnostics", "freezes", "--server", server, "--token", reader, "--json"])
+            XCTAssertEqual(try SupersEmuJSON.decoder().decode([FreezeReport].self, from: self.stdout), [report])
+            try await self.expectExit(0, ["diagnostics", "freezes", "--server", server, "--token", self.adminToken!, "--json"])
+            XCTAssertEqual(try SupersEmuJSON.decoder().decode([FreezeReport].self, from: self.stdout), [])
+        }
+    }
+
     func testTokenLifecycleThroughCLI() async throws {
         try await withServer { server in
             let auth = ["--server", server, "--token", self.adminToken!]
