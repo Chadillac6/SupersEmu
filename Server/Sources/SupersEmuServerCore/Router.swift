@@ -71,6 +71,7 @@ public func buildRouter(store: ServerStore, metadata: MetadataService? = nil,
                           includeAdminRoutes: exposure == .local)
     registerSaveRoutes(authed, store: store)
     registerCheatRoutes(authed, store: store)
+    FreezeReports.registerRoutes(authed, store: store, exposure: exposure)
     if exposure == .local {
         registerAdminLibraryRoutes(authed, store: store, metadata: metadata)
         registerAdminLibraryManagementRoutes(authed, store: store, metadata: metadata, maxUploadFileSize: maxUploadFileSize)

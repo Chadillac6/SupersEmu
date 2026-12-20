@@ -14,6 +14,7 @@ public enum Scope: String, Codable, Sendable, CaseIterable {
     case libraryWrite = "library:write"
     case usersAdmin = "users:admin"
     case savesRead = "saves:read"
+    case freezesRead = "freezes:read"
 }
 
 public enum SystemID: String, Codable, Sendable, CaseIterable {

@@ -292,6 +292,25 @@ final class NetworkTests: XCTestCase {
         XCTAssertEqual(try String(contentsOf: store.paths.adminToken, encoding: .utf8), token)
     }
 
+    func testUpgradeAddsFreezeReadOnlyToTheBootstrapCredential() throws {
+        let paths = ServerPaths(root: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        defer { try? FileManager.default.removeItem(at: paths.root) }
+        let store = try ServerStore.open(paths: paths)
+        let (admin, _) = try ServerBootstrap.ensureAdmin(store: store, displayName: "Chad")
+        let token = try String(contentsOf: paths.adminToken, encoding: .utf8)
+        let oldScopes: [Scope] = [.libraryRead, .libraryWrite, .usersAdmin, .savesRead]
+        try store.db.write { db in
+            try db.execute(sql: "UPDATE api_tokens SET scopes = ?", arguments: [oldScopes.map(\.rawValue).joined(separator: ",")])
+        }
+        let bot = try store.createAPIToken(ownerUserID: admin.id, name: "local-cli", scopes: oldScopes)
+        try store.close()
+        let upgraded = try ServerStore.open(paths: paths)
+        defer { try? upgraded.close() }
+        XCTAssertFalse(try ServerBootstrap.ensureAdmin(store: upgraded, displayName: "Chad").wroteToken)
+        XCTAssertTrue(try XCTUnwrap(upgraded.authenticate(token: token)).has(.freezesRead))
+        XCTAssertFalse(try XCTUnwrap(upgraded.authenticate(token: bot.token)).has(.freezesRead))
+    }
+
     func testBootstrapThrowsAndRevokesTokenWhenTokenFileCannotBeWritten() throws {
         let store = try ServerStore.inMemory()
         let directory = store.paths.adminToken.deletingLastPathComponent()

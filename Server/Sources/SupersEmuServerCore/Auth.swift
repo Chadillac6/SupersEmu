@@ -35,9 +35,10 @@ public struct AuthContext: Sendable, Equatable {
             switch scope {
             case .libraryRead, .savesRead: return true
             case .libraryWrite, .usersAdmin: return isAdmin
+            case .freezesRead: return false // Devices submit reports. Only scoped tokens retrieve them.
             }
         case .apiToken(_, let scopes):
-            return scopes.contains(scope) && (isAdmin || scope == .libraryRead || scope == .savesRead)
+            return scopes.contains(scope) && (isAdmin || [.libraryRead, .savesRead, .freezesRead].contains(scope))
         }
     }
 
