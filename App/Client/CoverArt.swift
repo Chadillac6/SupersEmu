@@ -56,6 +56,7 @@ struct WideArt: View {
     @Environment(ServerSession.self) private var server
     let item: LibraryItem
     var preferCover = false
+    var onArtworkReady: (() -> Void)? = nil
     /// Widest the sharp cover gets in a hero, leaving the rest of the card for its text.
     static let heroCoverFraction: CGFloat = 0.42
     @State private var hero: Image?
@@ -90,10 +91,16 @@ struct WideArt: View {
                 hero = nil
                 cover = nil
                 if !preferCover {
-                    await ArtworkCache.load(item.heroPath, key: ArtworkCache.key(item.id, item.heroPath), server: server) { hero = $0 }
+                    await ArtworkCache.load(item.heroPath, key: ArtworkCache.key(item.id, item.heroPath), server: server) {
+                        onArtworkReady?()
+                        hero = $0
+                    }
                 }
                 if !Task.isCancelled, hero == nil {
-                    await ArtworkCache.load(item.coverPath, key: item.id, server: server) { cover = $0 }
+                    await ArtworkCache.load(item.coverPath, key: item.id, server: server) {
+                        onArtworkReady?()
+                        cover = $0
+                    }
                 }
             }
     }
@@ -196,6 +203,8 @@ enum ArtworkCache {
     fileprivate static func decode(_ data: Data) -> CGImage? {
         guard !Task.isCancelled, let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
         let options: [CFString: Any] = [
+            // Limit decoded memory for oversized server artwork.
+            kCGImageSourceThumbnailMaxPixelSize: 2048,
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
             kCGImageSourceShouldCacheImmediately: true

@@ -60,6 +60,7 @@ struct GameDetailView: View {
             ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() }.accessibilityIdentifier("detail-done") }
         }
         .task(id: item.id) {
+            server.watchForFreeze(.details, system: item.system?.rawValue, downloaded: item.isDownloaded)
             if item.system?.requiresBIOS == true { await bios.sync(using: server) }
         }
         .task(id: "\(item.id)|\(server.isOnline)") {
@@ -73,6 +74,11 @@ struct GameDetailView: View {
         .onChange(of: mustUnfold) { _, folded in
             if folded { isConfirmingStartOver = false }
         }
+    }
+
+    private func artworkReady() {
+        guard downloads.state(for: item.id) == nil else { return }
+        server.watchForFreeze(.artwork, system: item.system?.rawValue, downloaded: item.isDownloaded)
     }
 
     private var short: Bool { sceneGeometry.capacity.isShort }
@@ -150,7 +156,7 @@ struct GameDetailView: View {
             ? min(max(180, (available - gap) * layout.detailArtWidthFraction), maxArtWidth)
             : 280
         return HStack(alignment: .top, spacing: gap) {
-            WideArt(item: item)
+            WideArt(item: item, onArtworkReady: artworkReady)
                 .aspectRatio(4 / 3, contentMode: .fill)
                 .frame(width: artWidth)
                 .clipShape(RoundedRectangle(cornerRadius: Brand.Radii.card))
@@ -211,7 +217,7 @@ struct GameDetailView: View {
     }
 
     private var detailArtwork: some View {
-        WideArt(item: item)
+        WideArt(item: item, onArtworkReady: artworkReady)
             .frame(height: sceneGeometry.capacity.isNarrow ? 220 : 260)
             .overlay {
                 LinearGradient(colors: [.clear, Brand.Colors.paper], startPoint: .center, endPoint: .bottom)
@@ -625,7 +631,10 @@ struct GameDetailView: View {
     }
 
     private func downloadButton(title: String) -> some View {
-        Button { downloads.start(item.id, total: item.size, session: server) } label: {
+        Button {
+            server.watchForFreeze(.download, system: item.system?.rawValue, downloaded: item.isDownloaded)
+            downloads.start(item.id, total: item.size, session: server)
+        } label: {
             Label(title, systemImage: "arrow.down.circle.fill").frame(maxWidth: .infinity)
         }
         .buttonStyle(BrandPrimaryButtonStyle())

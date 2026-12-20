@@ -204,6 +204,7 @@ struct LibraryView: View {
     }
 
     private func open(_ item: LibraryItem) {
+        server.watchForFreeze(.selection, system: item.system?.rawValue, downloaded: item.isDownloaded)
         selected = snapshot?.catalog.byID[item.id] ?? item
     }
 
