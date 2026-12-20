@@ -9,6 +9,19 @@ extension UserGameAccess: ResponseEncodable {}
 extension DeviceInfo: ResponseEncodable {}
 extension TokenInfo: ResponseEncodable {}
 
+extension Request {
+    /// Earlier CLIs decode scopes as a closed enum. Filter only the wire representation.
+    func visibleScopes(_ scopes: [Scope]) -> [Scope] {
+        uri.queryParameters["includeFreezeScope"] == "1" ? scopes : scopes.filter { $0 != .freezesRead }
+    }
+
+    fileprivate func visibleToken(_ info: TokenInfo) -> TokenInfo {
+        var result = info
+        result.scopes = visibleScopes(info.scopes)
+        return result
+    }
+}
+
 // Track: CLI + admin. /v1/admin/users, /v1/admin/devices, /v1/admin/tokens, /v1/admin/status.
 // Every route needs an admin user and the `users:admin` scope (device tokens of the admin have it).
 func registerAdminUserRoutes(_ group: RouterGroup<SERequestContext>, store: ServerStore,
@@ -81,9 +94,9 @@ func registerAdminUserRoutes(_ group: RouterGroup<SERequestContext>, store: Serv
         return device
     }
 
-    admin.get("tokens") { _, context in
+    admin.get("tokens") { request, context in
         _ = try requireUsersAdmin(context)
-        return try store.listAPITokens()
+        return try store.listAPITokens().map(request.visibleToken)
     }
 
     admin.post("tokens") { request, context in
@@ -100,11 +113,11 @@ func registerAdminUserRoutes(_ group: RouterGroup<SERequestContext>, store: Serv
         return EditedResponse(status: .created, response: try store.createAPIToken(by: auth, name: name, scopes: scopes))
     }
 
-    admin.delete("tokens/:id") { _, context in
+    admin.delete("tokens/:id") { request, context in
         let auth = try requireUsersAdmin(context)
         let id = try context.parameters.require("id")
         guard let info = try store.revokeAPIToken(id: id, by: auth) else { throw HTTPError(.notFound, message: "No token \(id)") }
-        return info
+        return request.visibleToken(info)
     }
 }
 

@@ -15,6 +15,25 @@ private func report(id: UUID = UUID(), stage: String = "artwork") -> FreezeRepor
 }
 
 extension CoreTests {
+    func testLegacyClientsOnlyReceiveKnownScopeNames() async throws {
+        let credentials = try store.createAPIToken(ownerUserID: admin.id, name: "local-cli", scopes: Scope.allCases)
+        let reader = try store.createAPIToken(ownerUserID: admin.id, name: "reader", scopes: [.freezesRead])
+        try await app().test(.live) { server in
+            let url = try XCTUnwrap(URL(string: "http://localhost:\(try XCTUnwrap(server.port))"))
+            let client = APIClient(baseURL: url, token: credentials.token)
+            let legacy: MeResponse = try await client.get("/v1/me")
+            let current = try await client.me()
+            XCTAssertEqual(Set(legacy.scopes ?? []), [.libraryRead, .libraryWrite, .usersAdmin, .savesRead])
+            XCTAssertEqual(Set(current.scopes ?? []), Set(Scope.allCases))
+            let oldList: [TokenInfo] = try await client.get("/v1/admin/tokens")
+            let list = try await client.tokens()
+            XCTAssertFalse(oldList.contains { $0.scopes.contains(.freezesRead) })
+            XCTAssertEqual(list.first { $0.id == reader.tokenID }?.scopes, [.freezesRead])
+            let revoked: TokenInfo = try await client.send("DELETE", "/v1/admin/tokens/\(reader.tokenID)", body: Optional<String>.none)
+            XCTAssertEqual(revoked.scopes, [])
+        }
+    }
+
     func testFreezeReportPermissionsAndPublicListener() async throws {
         let reader = try store.createAPIToken(ownerUserID: admin.id, name: "reader", scopes: [.freezesRead]).token
         let other = try store.createAPIToken(ownerUserID: admin.id, name: "other", scopes: [.savesRead, .libraryRead]).token

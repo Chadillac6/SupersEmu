@@ -42,10 +42,12 @@ public func buildRouter(store: ServerStore, metadata: MetadataService? = nil,
 
     let authed = router.group("v1").add(middleware: TokenAuthMiddleware(
         store: store, requiresDeviceToken: exposure == .publicInternet))
-    authed.get("me") { _, context in
+    authed.get("me") { request, context in
         let auth = try context.caller()
         let scopes: [Scope]? = {
-            if case .apiToken(_, let scopes) = auth.credential { return scopes.sorted { $0.rawValue < $1.rawValue } }
+            if case .apiToken(_, let scopes) = auth.credential {
+                return request.visibleScopes(scopes.sorted { $0.rawValue < $1.rawValue })
+            }
             return nil
         }()
         return MeResponse(user: auth.user, deviceID: auth.deviceID, scopes: scopes)
