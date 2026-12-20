@@ -7,6 +7,7 @@ struct LibraryView: View {
     @Environment(GameLibrary.self) private var library
     @Environment(ServerSession.self) private var server
     @Environment(DownloadCenter.self) private var downloads
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(BIOSCenter.self) private var bios
     #if os(macOS)
     @ObservedObject private var updater = AppUpdater.shared
@@ -25,8 +26,13 @@ struct LibraryView: View {
     @State private var query = ""
     @State private var isShowingControls = false
 
-    private var items: [LibraryItem] {
-        LibraryShelves.items(server: server.games, firstSeen: server.firstSeen, downloads: downloads, local: library.games)
+    @State private var snapshot: LibrarySnapshot?
+    @State private var refresh = 0
+
+    private var request: LibraryRequest {
+        LibraryRequest(source: LibrarySource(server: server.games, firstSeen: server.firstSeen,
+                                             local: library.games, refresh: refresh),
+                       downloaded: downloads.downloaded, online: online, selectedSystem: selectedSystem, query: query)
     }
 
     /// Offline, only games that launch without the server are listed.
@@ -47,37 +53,33 @@ struct LibraryView: View {
     }
 
     var body: some View {
-        let items = self.items
-        let all = LibraryShelves.home(items, system: nil, online: online)
-        let system = SystemID(rawValue: selectedSystem).flatMap { all.systems.contains($0) ? $0 : nil }
-        let home = system == nil ? all : LibraryShelves.home(items, system: system, online: online)
+        let request = self.request
+        let system = snapshot?.system
+        let home = snapshot?.home ?? .empty
         let theme = SystemTheme.theme(for: system)
         let layout = homeLayout
         let sectionSpacing: CGFloat = sceneGeometry.capacity.isShort ? 16 : (layout.usesSplitHero ? 20 : 24)
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: sectionSpacing) {
-                    ConnectionBanner(unavailableCount: LibraryShelves.offlineUnavailableCount(items))
+                    ConnectionBanner(unavailableCount: snapshot?.unavailableCount ?? 0)
                     if !query.isEmpty {
                         searchResults
-                    } else if all.allGames.isEmpty {
+                    } else if snapshot?.gameCount == 0 {
                         emptyState
-                    } else {
-                        SystemSelectorBar(theme: theme, systems: all.systems, selection: Binding(
+                    } else if let snapshot {
+                        SystemSelectorBar(theme: theme, systems: home.systems, selection: Binding(
                             get: { system }, set: { selectedSystem = $0?.rawValue ?? "" }),
-                                         statusLine: homeStatusLine(all.allGames.count),
+                                         statusLine: homeStatusLine(snapshot.gameCount),
                                          horizontalPadding: layout.contentPadding)
                         if let featured = home.featured {
                             if layout.usesSplitHero {
-                                let quickItems = home.currentlyPlaying.isEmpty
-                                    ? home.downloaded.filter { $0.id != featured.id }
-                                    : home.currentlyPlaying
                                 let quickTitle = home.currentlyPlaying.isEmpty ? "Ready to Play" : "Now Playing"
                                 HomeFeatureRow(
                                     featured: featured, theme: theme, primaryTitle: heroTitle(featured),
                                     primaryLaunchesGame: heroPlayable(featured) != nil,
                                     primary: { heroAction(featured) }, details: { open(featured) },
-                                    recentTitle: quickTitle, recentItems: quickItems, selectRecent: open,
+                                    recentTitle: quickTitle, recentItems: snapshot.quickItems, selectRecent: open,
                                     layout: layout)
                             } else {
                                 HomeHero(item: featured, theme: theme, primaryTitle: heroTitle(featured),
@@ -114,6 +116,7 @@ struct LibraryView: View {
             .refreshable {
                 ArtworkCache.revalidateAll()
                 await server.refresh()
+                refresh &+= 1
             }
             .toolbar {
                 ToolbarItem(placement: .principal) {
@@ -171,6 +174,14 @@ struct LibraryView: View {
                 #endif
             }
             .onChange(of: server.isPaired) { _, paired in if paired { isConnecting = false } }
+            .onChange(of: server.credential?.deviceID) { _, _ in
+                selected = nil
+                snapshot = nil
+                refresh &+= 1
+            }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active { refresh &+= 1 }
+            }
             .safeAreaInset(edge: .bottom) {
                 if let message = library.importMessage {
                     Text(message)
@@ -184,14 +195,20 @@ struct LibraryView: View {
                 }
             }
         }
+        .task(id: request) {
+            guard snapshot?.request != request,
+                  let updated = try? await request.build(reusing: snapshot),
+                  !Task.isCancelled, request == self.request else { return }
+            snapshot = updated
+        }
     }
 
     private func open(_ item: LibraryItem) {
-        selected = item
+        selected = snapshot?.catalog.byID[item.id] ?? item
     }
 
     private func heroPlayable(_ item: LibraryItem) -> Game? {
-        let game = item.source == .server ? downloads.playableGame(item.id) ?? item.playable : item.playable
+        let game = liveItem(item).playable
         return bios.isMissing(item.system) || (bios.isSyncing && item.system?.requiresBIOS == true) ? nil : game
     }
 
@@ -205,9 +222,10 @@ struct LibraryView: View {
         if let game = heroPlayable(item) { onPlay(game) } else { open(item) }
     }
 
-    /// The sheet keeps the tapped item; re-resolve it so badges and buttons follow downloads.
+    /// Resolve only the tapped game, including changes made while the sheet is open.
     private func liveItem(_ item: LibraryItem) -> LibraryItem {
-        items.first { $0.id == item.id && $0.source == item.source } ?? item
+        let entry = snapshot?.catalog.byID[item.id] ?? item
+        return entry.withDownload(downloads.downloaded[item.id])
     }
 
     private var profileMenu: some View {
@@ -272,7 +290,7 @@ struct LibraryView: View {
     }
 
     private var searchResults: some View {
-        let results = LibraryShelves.search(items, query: query, online: online)
+        let results = snapshot?.results ?? []
         let layout = homeLayout
         return Group {
             if results.isEmpty {
@@ -284,7 +302,7 @@ struct LibraryView: View {
                 LazyVGrid(columns: GameGridLayout.columns(layout: layout, compact: compact, regularSpacing: 18),
                           spacing: GameGridLayout.rowSpacing(layout: layout, compact: compact, regularSpacing: 22)) {
                     ForEach(results) { item in
-                        Button { open(item) } label: { GameCard(item: item, state: downloads.states[item.id]) }
+                        Button { open(item) } label: { GameCard(item: item) }
                             .buttonStyle(.plain)
                             .accessibilityIdentifier("game-card")
                             .accessibilityLabel(item.title)
@@ -352,9 +370,9 @@ private struct LibrarySearch: ViewModifier {
 }
 
 struct GameCard: View {
+    @Environment(DownloadCenter.self) private var downloads
     @Environment(\.sceneGeometry) private var sceneGeometry
     let item: LibraryItem
-    let state: DownloadCenter.State?
 
     var body: some View {
         VStack(alignment: .leading, spacing: compact ? 4 : 6) {
@@ -374,7 +392,7 @@ struct GameCard: View {
                         .accessibilityIdentifier("badge-cloud")
                 }
             }
-            if case .downloading(let progress) = state {
+            if case .downloading(let progress) = downloads.state(for: item.id) {
                 ProgressView(value: progress.fraction).tint(Brand.Colors.red)
             }
             Text(item.title).font(Brand.cardTitle(compact: compact)).foregroundStyle(Brand.Colors.ink).lineLimit(2)

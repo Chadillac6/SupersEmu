@@ -61,11 +61,15 @@ struct GameDetailView: View {
         }
         .task(id: item.id) {
             if item.system?.requiresBIOS == true { await bios.sync(using: server) }
-            guard item.source == .server, server.isOnline else { return }
-            detail = try? await server.detail(for: item.id)
+        }
+        .task(id: "\(item.id)|\(server.isOnline)") {
+            guard item.source == .server, server.isOnline,
+                  let response = try? await server.detail(for: item.id),
+                  !Task.isCancelled, response.game.id == item.id else { return }
+            detail = response
         }
         // Re-checks once a download finishes, since a cloud-only game has no local save to compare against.
-        .task(id: playableGame?.id) { await loadRemoteProgress() }
+        .task(id: server.isOnline ? playableGame : nil) { await loadRemoteProgress() }
         .onChange(of: mustUnfold) { _, folded in
             if folded { isConfirmingStartOver = false }
         }
@@ -176,7 +180,7 @@ struct GameDetailView: View {
                         .font(Brand.eyebrow)
                         .tracking(0.8)
                         .foregroundStyle(Brand.Colors.ink2)
-                    AvailabilityBadge(item: item, state: downloads.states[item.id])
+                    AvailabilityBadge(item: item, state: downloads.state(for: item.id))
                         .padding(.top, 2)
                 }
                 notices
@@ -230,7 +234,7 @@ struct GameDetailView: View {
                     .foregroundStyle(Brand.Colors.ink).lineLimit(3)
                     .accessibilityIdentifier("detail-title")
                 Text(metadata).font(Brand.eyebrow).tracking(0.8).foregroundStyle(Brand.Colors.ink2)
-                AvailabilityBadge(item: item, state: downloads.states[item.id])
+                AvailabilityBadge(item: item, state: downloads.state(for: item.id))
             }
         }
     }
@@ -353,24 +357,28 @@ struct GameDetailView: View {
 
     private struct RemoteProgress {
         let revision: SaveRevision
-        let screenshot: Data?
+        let screenshot: Image?
         /// False when the save needs a core build this app doesn't have.
         let loadable: Bool
     }
 
     /// A resume point another device saved after this one last synced.
     private func loadRemoteProgress() async {
+        guard !Task.isCancelled else { return }
+        remoteProgress = nil
         guard let game = playableGame, server.isOnline else { return }
         let file = LocalSaveFile(line: SaveLine(gameID: game.id, kind: .auto), url: AppPaths.autoState(for: game.id),
                                  core: nil, requiresMatchingCore: true)
-        guard let head = await SaveSync.shared.engine.newerRemote([file])[file.line.key] else {
-            remoteProgress = nil
-            return
-        }
+        guard let head = await SaveSync.shared.engine.newerRemote([file])[file.line.key], !Task.isCancelled else { return }
         let coreID = CoreRegistry.coreID(for: game.fileURL, console: game.console)
         let loadable = head.coreID == coreID && InstalledCores.core(id: coreID).map { $0.canLoadState(from: head) } != false
-        remoteProgress = RemoteProgress(revision: head, screenshot: await SaveSync.shared.screenshot(for: head),
-                                        loadable: loadable)
+        var screenshot: Image?
+        if let data = await SaveSync.shared.screenshot(for: head),
+           let image = await ArtworkCache.remoteScreenshot(data) {
+            screenshot = Image(decorative: image, scale: 1)
+        }
+        guard !Task.isCancelled else { return }
+        remoteProgress = RemoteProgress(revision: head, screenshot: screenshot, loadable: loadable)
     }
 
     private func continueCard(_ progress: RemoteProgress, game: Game) -> some View {
@@ -378,7 +386,7 @@ struct GameDetailView: View {
         return VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .center, spacing: 14) {
                 Group {
-                    if let image = SaveDevice.image(from: progress.screenshot) {
+                    if let image = progress.screenshot {
                         image.resizable().interpolation(.none).aspectRatio(contentMode: .fill)
                     } else {
                         WideArt(item: item)
@@ -550,7 +558,7 @@ struct GameDetailView: View {
                 }
             }
             if item.source == .server {
-                switch downloads.states[item.id] {
+                switch downloads.state(for: item.id) {
                 case .downloading(let progress):
                     VStack(alignment: .leading, spacing: 6) {
                         ProgressView(value: progress.fraction).accessibilityIdentifier("download-progress")
@@ -607,9 +615,7 @@ struct GameDetailView: View {
     /// The server's detail, or the downloaded copy's when offline.
     private var gameDetail: GameDetail? { detail ?? downloads.downloaded[item.id]?.detail }
 
-    private var playableGame: Game? {
-        item.source == .server ? downloads.playableGame(item.id) ?? item.playable : item.playable
-    }
+    private var playableGame: Game? { item.playable }
 
     private var removeDownloadButton: some View {
         Button(role: .destructive) { downloads.remove(item.id) } label: {
@@ -619,7 +625,7 @@ struct GameDetailView: View {
     }
 
     private func downloadButton(title: String) -> some View {
-        Button { downloads.start(item.id, session: server) } label: {
+        Button { downloads.start(item.id, total: item.size, session: server) } label: {
             Label(title, systemImage: "arrow.down.circle.fill").frame(maxWidth: .infinity)
         }
         .buttonStyle(BrandPrimaryButtonStyle())
