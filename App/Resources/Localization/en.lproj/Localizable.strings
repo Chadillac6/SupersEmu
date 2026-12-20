@@ -20,3 +20,7 @@
 "controls.duo.half_folded" = "Half-Folded Mode";
 "controls.duo.half_folded_help" = "Splits the unfolded screen around the hinge: game picture in the top half and touch controls below. With a physical controller connected, touch controls stay hidden for a clean tabletop display.";
 "player.hud.half_fold" = "Half-Fold";
+"diagnostics.freezes.share" = "Share freeze reports";
+"diagnostics.freezes.help" = "Send new reports to your paired server when you reconnect. Includes time, app version, platform, console, last step, and connection and download status. Game titles and saves stay private.";
+"diagnostics.freezes.pair" = "Pair a server to share new freeze reports.";
+"diagnostics.freezes.title" = "Freeze report";

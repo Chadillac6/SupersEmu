@@ -52,6 +52,7 @@ struct SupersEmuApp: App {
             NavigationStack {
                 ControlsView()
             }
+            .environment(server)
         }
         #endif
     }
@@ -248,6 +249,7 @@ struct RootView: View {
             await server.refresh()
         }
         .onChange(of: scenePhase) { _, phase in
+            if phase != .active { FreezeMonitor.shared.stop() }
             if phase == .active {
                 library.refresh()
                 Task { await server.refresh() }
@@ -265,6 +267,7 @@ struct RootView: View {
         // Every successful refresh (including a LAN -> public URL switch) retries queued saves; overlapping
         // flushes coalesce inside the engine.
         .onChange(of: server.lastRefreshed) { _, refreshed in
+            if refreshed != nil { server.freezeSharing.flush(using: server) }
             if refreshed != nil { Task { await SaveSync.shared.engine.flush() } }
             if refreshed != nil { Task { await bios.sync(using: server) } }
             if refreshed != nil { Task { await CheatLibrary.shared.sync() } }
@@ -297,6 +300,7 @@ struct RootView: View {
             #endif
             return
         }
+        server.watchForFreeze(.launch, system: GameSession.system(for: game), downloaded: true)
         let request = UUID()
         preparingLaunch = request
         defer {
