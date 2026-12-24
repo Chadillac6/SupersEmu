@@ -216,21 +216,40 @@ public actor SaveSyncEngine {
 
     @discardableResult
     private func enqueue(_ file: LocalSaveFile, detachedFrom parent: String??) -> Bool {
-        guard let sha = try? Hashing.sha256Hex(ofFileAt: file.url) else { return false }
+        let itemID = UUID()
+        let blob = blobURL(itemID)
+        let temporary = blob.deletingLastPathComponent().appendingPathComponent(".\(itemID.uuidString).tmp")
+        try? FileManager.default.removeItem(at: temporary)
+        let sha: String
+        do {
+            // Copy first, then hash the snapshot so a concurrent autosave cannot mismatch item.sha256 and the blob.
+            try FileManager.default.copyItem(at: file.url, to: temporary)
+            sha = try Hashing.sha256Hex(ofFileAt: temporary)
+        } catch {
+            try? FileManager.default.removeItem(at: temporary)
+            return false
+        }
         let key = file.line.key
         var line = state.lines[key] ?? LineState()
         if let core = file.core { line.lastCore = core }
         state.lines[key] = line
         let attached = state.queue.lastIndex { $0.line.key == key && !$0.detached }
         if parent == nil {
-            if let attached, state.queue[attached].sha256 == sha { return false }
-            if attached == nil, line.baseSHA256 == sha { return false }
+            if let attached, state.queue[attached].sha256 == sha {
+                try? FileManager.default.removeItem(at: temporary)
+                return false
+            }
+            if attached == nil, line.baseSHA256 == sha {
+                try? FileManager.default.removeItem(at: temporary)
+                return false
+            }
         }
-        let item = PendingUpload(id: UUID(), line: file.line, sha256: sha, core: file.core ?? line.lastCore ?? .unknown,
+        let item = PendingUpload(id: itemID, line: file.line, sha256: sha, core: file.core ?? line.lastCore ?? .unknown,
                                  enqueuedAt: Date(), detached: parent != nil, detachedParentID: parent ?? nil)
         do {
-            try Self.copyAtomically(from: file.url, to: blobURL(item.id))
+            try FileManager.default.moveItem(at: temporary, to: blob)
         } catch {
+            try? FileManager.default.removeItem(at: temporary)
             return false
         }
         let unqueued = state
@@ -588,22 +607,6 @@ public actor SaveSyncEngine {
 
     public static func sha256(_ data: Data) -> String {
         Hashing.sha256Hex(data)
-    }
-
-    private static func copyAtomically(from source: URL, to destination: URL) throws {
-        let temporary = destination.deletingLastPathComponent().appendingPathComponent(".\(destination.lastPathComponent).tmp")
-        try? FileManager.default.removeItem(at: temporary)
-        do {
-            try FileManager.default.copyItem(at: source, to: temporary)
-            if FileManager.default.fileExists(atPath: destination.path) {
-                _ = try FileManager.default.replaceItemAt(destination, withItemAt: temporary)
-            } else {
-                try FileManager.default.moveItem(at: temporary, to: destination)
-            }
-        } catch {
-            try? FileManager.default.removeItem(at: temporary)
-            throw error
-        }
     }
 }
 
