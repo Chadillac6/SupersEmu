@@ -77,10 +77,10 @@ struct SaveSlotStore {
                 return SaveSlotInfo(slot: slot, savedAt: nil, screenshotURL: nil)
             }
 
-            if let data = try? Data(contentsOf: state),
+            if let stateSHA256 = try? Hashing.sha256Hex(ofFileAt: state),
                let metadataData = try? Data(contentsOf: metadataURL(slot)),
                let metadata = try? JSONDecoder().decode(Metadata.self, from: metadataData),
-               metadata.stateSHA256 == Self.sha256(data) {
+               metadata.stateSHA256 == stateSHA256 {
                 let screenshot = screenshotURL(slot)
                 let screenshotData = try? Data(contentsOf: screenshot)
                 let validScreenshotURL: URL?
@@ -145,10 +145,10 @@ struct SaveSlotStore {
             }
         }
 
-        let stateData: Data
+        let stateSHA256: String
         do {
             try writeState(stateTemporary)
-            stateData = try Data(contentsOf: stateTemporary)
+            stateSHA256 = try Hashing.sha256Hex(ofFileAt: stateTemporary)
         } catch {
             removeTemporaryFiles(temporaryFiles)
             throw error
@@ -170,7 +170,7 @@ struct SaveSlotStore {
         do {
             let metadata = Metadata(
                 savedAt: savedAt,
-                stateSHA256: Self.sha256(stateData),
+                stateSHA256: stateSHA256,
                 screenshotSHA256: screenshotSHA256
             )
             try JSONEncoder().encode(metadata).write(to: metadataTemporary, options: .atomic)
@@ -228,7 +228,7 @@ struct SaveSlotStore {
             try removeIfPresent(screenshotURL(slot))
             return
         }
-        let data = try Data(contentsOf: state)
+        let stateSHA256 = try Hashing.sha256Hex(ofFileAt: state)
         try removeIfPresent(screenshotURL(slot))
         var screenshotSHA256: String?
         if let screenshotPNG, (try? screenshotPNG.write(to: screenshotURL(slot), options: .atomic)) != nil {
@@ -236,7 +236,7 @@ struct SaveSlotStore {
         }
         let metadataData = try JSONEncoder().encode(Metadata(
             savedAt: savedAt,
-            stateSHA256: Self.sha256(data),
+            stateSHA256: stateSHA256,
             screenshotSHA256: screenshotSHA256,
             deviceName: deviceName,
             isNew: deviceName != nil

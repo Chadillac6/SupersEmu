@@ -89,6 +89,22 @@ public struct APIClient: Sendable {
     }
 
     public func raw(_ method: String, _ path: String, body: Data? = nil, contentType: String = "application/json") async throws -> Data {
+        var request = buildRequest(method, path, contentType: body != nil ? contentType : nil)
+        request.httpBody = body
+        let (data, response) = try await session.data(for: request)
+        try Self.check(data, response)
+        return data
+    }
+
+    /// Streams `fileURL` directly from disk so large save states never sit in memory.
+    public func rawUpload(_ method: String, _ path: String, fileURL: URL, contentType: String = "application/octet-stream") async throws -> Data {
+        let request = buildRequest(method, path, contentType: contentType)
+        let (data, response) = try await session.upload(for: request, fromFile: fileURL)
+        try Self.check(data, response)
+        return data
+    }
+
+    private func buildRequest(_ method: String, _ path: String, contentType: String?) -> URLRequest {
         // `appending(path:)` percent-encodes "?", so split off any query first.
         let parts = path.split(separator: "?", maxSplits: 1)
         var url = baseURL.appending(path: String(parts[0]))
@@ -99,13 +115,8 @@ public struct APIClient: Sendable {
         var request = URLRequest(url: url)
         request.httpMethod = method
         if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
-        if let body {
-            request.httpBody = body
-            request.setValue(contentType, forHTTPHeaderField: "Content-Type")
-        }
-        let (data, response) = try await session.data(for: request)
-        try Self.check(data, response)
-        return data
+        if let contentType { request.setValue(contentType, forHTTPHeaderField: "Content-Type") }
+        return request
     }
 
     static func check(_ data: Data, _ response: URLResponse) throws {

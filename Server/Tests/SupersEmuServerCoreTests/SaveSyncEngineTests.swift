@@ -610,4 +610,25 @@ final class SaveSyncEngineTests: XCTestCase {
         let status = await relaunched.status(of: auto)
         XCTAssertEqual(status, .waitingToUpload)
     }
+
+    func testLargeFileBackedUploadMatchesSHA256() async throws {
+        try await withServer { server in
+            let phone = try self.device("Chad's iPhone", server: server)
+            let payload = Data((0..<(2 * 1024 * 1024)).map { UInt8($0 & 0xFF) })
+            let url = phone.file(self.auto).url
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try payload.write(to: url, options: .atomic)
+
+            let queued = await phone.engine.enqueueUpload(phone.file(self.auto))
+            XCTAssertTrue(queued)
+            let report = await phone.engine.flush()
+            XCTAssertEqual(report.uploaded, 1)
+            XCTAssertEqual(report.remaining, 0)
+
+            let client = await phone.provider.currentClient()!
+            let revisions = try await client.saves(gameID: self.game).revisions
+            XCTAssertEqual(revisions.first?.sha256, SaveSyncEngine.sha256(payload))
+            XCTAssertEqual(revisions.first?.size, Int64(payload.count))
+        }
+    }
 }

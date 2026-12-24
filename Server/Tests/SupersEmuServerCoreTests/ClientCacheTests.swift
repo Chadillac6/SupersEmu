@@ -304,6 +304,22 @@ final class ClientCacheTests: XCTestCase {
         try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(5)], ofItemAtPath: url.path)
         XCTAssertNil(cache.cachedGame(detail.game.id), "a same-size modified ROM must fail verification")
     }
+
+    func testManifestRecordsFileMtimesAndLegacyManifestStillVerifies() async throws {
+        let detail = try insertGame(title: "Sonic", bytes: Self.randomBytes(12_000))
+        try await withClient(app()) { client in
+            try await GameDownloader(client: client, cache: self.cache).download(gameID: detail.game.id)
+        }
+        let cached = try XCTUnwrap(cache.cachedGame(detail.game.id))
+        let fileID = detail.files[0].id.lowercased()
+        XCTAssertNotNil(cached.fileMtimes?[fileID], "download writes verified file mtimes to manifest")
+
+        // Legacy manifests without fileMtimes must still fall back to SHA-256 verification.
+        let legacy = CachedGame(detail: cached.detail, downloadedAt: cached.downloadedAt, fileMtimes: nil)
+        let manifestURL = cache.directory(for: detail.game.id).appendingPathComponent("manifest.json")
+        try SupersEmuJSON.encoder().encode(legacy).write(to: manifestURL, options: .atomic)
+        XCTAssertNotNil(cache.cachedGame(detail.game.id))
+    }
 }
 
 final class RequestLog: @unchecked Sendable {
