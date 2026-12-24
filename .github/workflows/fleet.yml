@@ -54,7 +54,7 @@ jobs:
           bash scripts/test-fetch-test-roms.sh
           scripts/test-release-mac-staple-retry.sh
           scripts/test-release-mac-trim-derived-data.sh
-          bash scripts/test-ci-retry-testflight.sh
+          bash scripts/test-ci-retry-fleet-main.sh
           bash scripts/test-ci-retry-fleet-pr.sh
           bash scripts/test-ci-release-cache.sh
           bash scripts/test-ci-supersede-fleet.sh
@@ -66,6 +66,7 @@ jobs:
           scripts/test-ddns-cloudflare.sh
   mac_server:
     name: Test Mac app and server
+    if: github.event_name == 'pull_request' || github.ref != 'refs/heads/main'
     runs-on: macos-15
     timeout-minutes: 90
     env:
@@ -84,7 +85,7 @@ jobs:
         id: fixture_fetch
         run: scripts/fetch-test-roms.sh ${{ github.event_name == 'pull_request' && '--require-all' || '--allow-missing' }}
       - name: Save verified homebrew test fixtures
-        if: github.ref == 'refs/heads/main' && steps.fixture_fetch.outputs.cache_ready == 'true' && steps.test_roms.outputs.cache-hit != 'true'
+        if: steps.fixture_fetch.outputs.cache_ready == 'true' && steps.test_roms.outputs.cache-hit != 'true'
         uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4
         with:
           path: ${{ env.TEST_ROM_CACHE_PATHS }}
@@ -115,6 +116,7 @@ jobs:
           if-no-files-found: ignore
   ios_simulator:
     name: Build and test iOS app
+    if: github.event_name == 'pull_request' || github.ref != 'refs/heads/main'
     runs-on: xcode-27
     timeout-minutes: 90
     env:
@@ -150,7 +152,7 @@ jobs:
             -destination 'generic/platform=iOS Simulator' -derivedDataPath build/ci-ios \
             -showBuildTimingSummary ARCHS="$(uname -m)" COMPILER_INDEX_STORE_ENABLE=NO
       - name: Save Swift packages for future runs
-        if: github.ref == 'refs/heads/main' && steps.swift_packages.outputs.cache-hit != 'true'
+        if: steps.swift_packages.outputs.cache-hit != 'true'
         uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4
         with:
           path: build/ci-ios/SourcePackages
@@ -188,9 +190,7 @@ jobs:
   checks:
     name: Mac and server checks
     needs: [mac_server, ios_simulator, shell_checks]
-    if: >-
-      ${{ always() && !(cancelled() && github.ref == 'refs/heads/main' &&
-        (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.run_attempt == '1') }}
+    if: always() && (github.event_name == 'pull_request' || github.ref != 'refs/heads/main')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -230,7 +230,7 @@ jobs:
   release:
     name: Publish Mac update
     if: github.ref == 'refs/heads/main'
-    needs: [version, checks]
+    needs: version
     runs-on: macos-15
     timeout-minutes: 150
     environment: mac-release
@@ -301,7 +301,7 @@ jobs:
   testflight:
     name: Upload iOS build to TestFlight
     if: github.ref == 'refs/heads/main'
-    needs: [version, checks]
+    needs: version
     runs-on: xcode-27
     timeout-minutes: 150
     environment: mac-release
