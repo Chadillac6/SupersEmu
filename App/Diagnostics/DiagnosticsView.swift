@@ -1,7 +1,14 @@
 import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
 
 struct DiagnosticsView: View {
     @Environment(ServerSession.self) private var server
+    #if os(iOS)
+    @Environment(ScenePostureSource.self) private var postureSource
+    @State private var copiedDisplayDiagnostics = false
+    #endif
     var game: Game?
 
     private var shareFreezes: Binding<Bool> {
@@ -100,6 +107,34 @@ struct DiagnosticsView: View {
                 .disabled(logs.isEmpty)
                 .accessibilityIdentifier("diagnostics-delete-all-logs")
             }
+
+            #if os(iOS)
+            Section("Display") {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text("Display Diagnostics")
+                        Spacer()
+                        Button(copiedDisplayDiagnostics ? "Copied" : "Copy") {
+                            UIPasteboard.general.string = postureSource.diagnostics.summaryText
+                            copiedDisplayDiagnostics = true
+                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityIdentifier("settings-duo-diagnostics-copy")
+                    }
+                    Text(verbatim: postureSource.diagnostics.summaryText)
+                        .font(.caption.monospaced())
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("settings-duo-diagnostics")
+                }
+                .task(id: copiedDisplayDiagnostics) {
+                    guard copiedDisplayDiagnostics else { return }
+                    do {
+                        try await Task.sleep(for: .seconds(2))
+                        copiedDisplayDiagnostics = false
+                    } catch { }
+                }
+            }
+            #endif
         }
         .formStyle(.grouped)
         .navigationTitle("Diagnostics")

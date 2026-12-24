@@ -216,22 +216,40 @@ public actor SaveSyncEngine {
 
     @discardableResult
     private func enqueue(_ file: LocalSaveFile, detachedFrom parent: String??) -> Bool {
-        guard let data = try? Data(contentsOf: file.url) else { return false }
-        let sha = Self.sha256(data)
+        let itemID = UUID()
+        let blob = blobURL(itemID)
+        let temporary = blob.deletingLastPathComponent().appendingPathComponent(".\(itemID.uuidString).tmp")
+        try? FileManager.default.removeItem(at: temporary)
+        let sha: String
+        do {
+            // Copy first, then hash the snapshot so a concurrent autosave cannot mismatch item.sha256 and the blob.
+            try FileManager.default.copyItem(at: file.url, to: temporary)
+            sha = try Hashing.sha256Hex(ofFileAt: temporary)
+        } catch {
+            try? FileManager.default.removeItem(at: temporary)
+            return false
+        }
         let key = file.line.key
         var line = state.lines[key] ?? LineState()
         if let core = file.core { line.lastCore = core }
         state.lines[key] = line
         let attached = state.queue.lastIndex { $0.line.key == key && !$0.detached }
         if parent == nil {
-            if let attached, state.queue[attached].sha256 == sha { return false }
-            if attached == nil, line.baseSHA256 == sha { return false }
+            if let attached, state.queue[attached].sha256 == sha {
+                try? FileManager.default.removeItem(at: temporary)
+                return false
+            }
+            if attached == nil, line.baseSHA256 == sha {
+                try? FileManager.default.removeItem(at: temporary)
+                return false
+            }
         }
-        let item = PendingUpload(id: UUID(), line: file.line, sha256: sha, core: file.core ?? line.lastCore ?? .unknown,
+        let item = PendingUpload(id: itemID, line: file.line, sha256: sha, core: file.core ?? line.lastCore ?? .unknown,
                                  enqueuedAt: Date(), detached: parent != nil, detachedParentID: parent ?? nil)
         do {
-            try data.write(to: blobURL(item.id), options: .atomic)
+            try FileManager.default.moveItem(at: temporary, to: blob)
         } catch {
+            try? FileManager.default.removeItem(at: temporary)
             return false
         }
         let unqueued = state
@@ -300,7 +318,8 @@ public actor SaveSyncEngine {
 
     private func upload(_ item: PendingUpload, client: APIClient) async -> UploadResult {
         let key = item.line.key
-        guard let data = try? Data(contentsOf: blobURL(item.id)), Self.sha256(data) == item.sha256 else {
+        let blob = blobURL(item.id)
+        guard let blobSHA = try? Hashing.sha256Hex(ofFileAt: blob), blobSHA == item.sha256 else {
             remove(item.id)
             return .retryLater("Queued copy missing")
         }
@@ -311,7 +330,7 @@ public actor SaveSyncEngine {
         do {
             let response = try await client.uploadSave(gameID: item.line.gameID, kind: item.line.kind, slot: item.line.slot,
                                                        parentID: parent, coreID: item.core.id, coreVersion: item.core.version,
-                                                       keepAsBranch: item.detached, onlyIfHead: !item.detached, data: data)
+                                                       keepAsBranch: item.detached, onlyIfHead: !item.detached, fileURL: blob)
             guard epoch == self.epoch else { return .stale }
             guard response.revision.sha256 == item.sha256 else {
                 return markFailed(item.id, "Server stored different bytes; will retry")
@@ -411,7 +430,7 @@ public actor SaveSyncEngine {
         defer { commitLine(line, key: key, epoch: epoch) }
 
         let lineRevisions = revisions.filter { $0.kind == file.line.kind && $0.slot == file.line.slot }
-        let localSHA = (try? Data(contentsOf: file.url)).map(Self.sha256)
+        let localSHA = try? Hashing.sha256Hex(ofFileAt: file.url)
         let hasPending = state.queue.contains { $0.line.key == key && !$0.detached }
         guard let head = lineRevisions.last(where: \.isHead) ?? lineRevisions.last else {
             // Nothing on the server yet: seed it with this device's copy.
@@ -608,14 +627,29 @@ extension APIClient {
     /// only if `parentID` still is; otherwise kept as a branch copy). Additive to the Wave 0 contract (save sync track).
     public func uploadSave(gameID: String, kind: SaveKind, slot: String, parentID: String?, coreID: String, coreVersion: String,
                            keepAsBranch: Bool, onlyIfHead: Bool = false, data: Data) async throws -> SaveUploadResponse {
+        let path = Self.uploadSavePath(gameID: gameID, kind: kind, slot: slot, parentID: parentID, coreID: coreID,
+                                       coreVersion: coreVersion, keepAsBranch: keepAsBranch, onlyIfHead: onlyIfHead)
+        let body = try await raw("PUT", path, body: data, contentType: "application/octet-stream")
+        return try SupersEmuJSON.decoder().decode(SaveUploadResponse.self, from: body)
+    }
+
+    /// File-backed variant that streams large save states directly from disk without holding them in memory.
+    public func uploadSave(gameID: String, kind: SaveKind, slot: String, parentID: String?, coreID: String, coreVersion: String,
+                           keepAsBranch: Bool, onlyIfHead: Bool = false, fileURL: URL) async throws -> SaveUploadResponse {
+        let path = Self.uploadSavePath(gameID: gameID, kind: kind, slot: slot, parentID: parentID, coreID: coreID,
+                                       coreVersion: coreVersion, keepAsBranch: keepAsBranch, onlyIfHead: onlyIfHead)
+        let body = try await rawUpload("PUT", path, fileURL: fileURL, contentType: "application/octet-stream")
+        return try SupersEmuJSON.decoder().decode(SaveUploadResponse.self, from: body)
+    }
+
+    private static func uploadSavePath(gameID: String, kind: SaveKind, slot: String, parentID: String?, coreID: String,
+                                       coreVersion: String, keepAsBranch: Bool, onlyIfHead: Bool) -> String {
         var query = URLComponents()
         query.queryItems = [.init(name: "slot", value: slot), .init(name: "core", value: coreID),
                             .init(name: "coreVersion", value: coreVersion)]
         if keepAsBranch { query.queryItems?.append(.init(name: "branch", value: "1")) }
         if onlyIfHead { query.queryItems?.append(.init(name: "ifHead", value: "1")) }
         if let parentID { query.queryItems?.append(.init(name: "parent", value: parentID)) }
-        let body = try await raw("PUT", "/v1/saves/\(gameID)/\(kind.rawValue)?\(query.percentEncodedQuery ?? "")", body: data,
-                                 contentType: "application/octet-stream")
-        return try SupersEmuJSON.decoder().decode(SaveUploadResponse.self, from: body)
+        return "/v1/saves/\(gameID)/\(kind.rawValue)?\(query.percentEncodedQuery ?? "")"
     }
 }

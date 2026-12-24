@@ -8,7 +8,14 @@ import Foundation
 public struct CachedGame: Codable, Sendable, Equatable {
     public var detail: GameDetail
     public var downloadedAt: Date
-    public init(detail: GameDetail, downloadedAt: Date) { self.detail = detail; self.downloadedAt = downloadedAt }
+    /// Modification timestamps (`timeIntervalSinceReferenceDate`) of each SHA-256-verified file at download time,
+    /// keyed by lowercase file ID, so cold launches skip rehashing unchanged gigabyte disc images.
+    public var fileMtimes: [String: Double]?
+    public init(detail: GameDetail, downloadedAt: Date, fileMtimes: [String: Double]? = nil) {
+        self.detail = detail
+        self.downloadedAt = downloadedAt
+        self.fileMtimes = fileMtimes
+    }
 }
 
 public struct GameCache: Sendable {
@@ -52,7 +59,13 @@ public struct GameCache: Sendable {
             let url = fileURL(gameID: gameID, file: file)
             guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
                   (attributes[.size] as? NSNumber)?.int64Value == file.size else { return false }
-            return Self.verifiedSHA256(of: url, size: file.size, modified: attributes[.modificationDate] as? Date) == file.id.lowercased()
+            let modified = attributes[.modificationDate] as? Date
+            if let expectedMtime = cached.fileMtimes?[file.id.lowercased()],
+               let actualMtime = modified?.timeIntervalSinceReferenceDate,
+               expectedMtime == actualMtime {
+                return true
+            }
+            return Self.verifiedSHA256(of: url, size: file.size, modified: modified) == file.id.lowercased()
         }
         return complete ? cached : nil
     }
@@ -230,7 +243,14 @@ public final class GameDownloader: Sendable {
             }
             finished += file.size
         }
-        let cached = CachedGame(detail: detail, downloadedAt: Date())
+        var fileMtimes: [String: Double] = [:]
+        for file in detail.files {
+            let url = cache.fileURL(gameID: gameID, file: file)
+            if let modified = (try? FileManager.default.attributesOfItem(atPath: url.path)[.modificationDate]) as? Date {
+                fileMtimes[file.id.lowercased()] = modified.timeIntervalSinceReferenceDate
+            }
+        }
+        let cached = CachedGame(detail: detail, downloadedAt: Date(), fileMtimes: fileMtimes.isEmpty ? nil : fileMtimes)
         try cache.writeManifest(cached)
         return cached
     }
