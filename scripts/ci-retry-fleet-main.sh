@@ -11,20 +11,23 @@ if (( attempt >= 4 )); then
   exit 0
 fi
 
-unacquired_job="$(gh api --paginate "repos/$repo/actions/runs/$run_id/attempts/$attempt/jobs?per_page=100" --jq '
+unacquired_jobs="$(gh api --paginate "repos/$repo/actions/runs/$run_id/attempts/$attempt/jobs?per_page=100" --jq '
   .jobs[] | select(
-    .name == "Upload iOS build to TestFlight" and .conclusion == "cancelled"
-    and .runner_id == 0 and .steps == []
+    .conclusion == "cancelled" and .runner_id == 0 and .steps == []
+    and any(.labels[]?; startswith("macos-") or startswith("xcode-"))
   ) | .id
 ')"
-if [[ -z "$unacquired_job" ]]; then
-  echo "::notice::Skipping Fleet run $run_id attempt $attempt: no TestFlight runner-acquisition cancellation."
+if [[ -z "$unacquired_jobs" ]]; then
+  echo "::notice::Skipping Fleet run $run_id attempt $attempt: no macOS runner-acquisition cancellation."
   exit 0
 fi
 
-acquisition_failure="$(gh api --paginate "repos/$repo/check-runs/$unacquired_job/annotations?per_page=100" --jq '
-  .[] | select(.message | contains("not acquired by Runner")) | .message
-')"
+while IFS= read -r job_id; do
+  acquisition_failure="$(gh api --paginate "repos/$repo/check-runs/$job_id/annotations?per_page=100" --jq '
+    .[] | select(.message | contains("not acquired by Runner of type hosted")) | .message
+  ')"
+  [[ -z "$acquisition_failure" ]] || break
+done <<< "$unacquired_jobs"
 if [[ -z "$acquisition_failure" ]]; then
   echo "::notice::Skipping Fleet run $run_id attempt $attempt: GitHub did not report a runner-acquisition failure."
   exit 0
@@ -53,4 +56,4 @@ if [[ "$latest_sha" != "$main_sha" ]]; then
 fi
 
 gh api --method POST "repos/$repo/actions/runs/$run_id/rerun-failed-jobs" --silent
-echo "::notice::Requested a retry of Fleet run $run_id after TestFlight did not acquire a runner on attempt $attempt."
+echo "::notice::Requested a retry of Fleet run $run_id after macOS runner acquisition failed on attempt $attempt."

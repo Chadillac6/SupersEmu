@@ -47,11 +47,9 @@ while (( SECONDS < deadline )); do
      state="$(jq -r '
        [.[] | .jobs[]] |
        if ([.[] | select(.status == "completed") | .name] | contains([
-         "Select release version", "Test Mac app and server", "Build and test iOS app", "Test CI and release scripts",
-         "Mac and server checks", "Publish Mac update", "Upload iOS build to TestFlight"
+         "Select release version", "Test CI and release scripts",
+         "Publish Mac update", "Upload iOS build to TestFlight"
        ])) then "finished"
-       # A publisher can proceed without a marker if its POST fails, but only after the gate passes.
-       elif any(.[]; .name == "Mac and server checks" and .conclusion == "success") then "publishing"
        elif any(.[]; (.name == "Publish Mac update" or .name == "Upload iOS build to TestFlight") and (
          any(.steps[]?; (.name == "Check for newer main commit" or .name == "Publish signed Sparkle update" or
            .name == "Upload iOS build to TestFlight") and .conclusion != "skipped" and

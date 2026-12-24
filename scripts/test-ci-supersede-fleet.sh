@@ -65,10 +65,7 @@ release_job() {
 
 finished='[{"jobs":[
   {"name":"Select release version","status":"completed"},
-  {"name":"Test Mac app and server","status":"completed"},
-  {"name":"Build and test iOS app","status":"completed"},
   {"name":"Test CI and release scripts","status":"completed"},
-  {"name":"Mac and server checks","status":"completed"},
   {"name":"Publish Mac update","status":"completed"},
   {"name":"Upload iOS build to TestFlight","status":"completed"}
 ]}]'
@@ -114,10 +111,10 @@ run_case 'keeps the run when its jobs cannot be inspected' 'runs main statuses j
 run_case 'keeps a marked run even if its steps still look queued' 'runs main statuses jobs runs main statuses' "$pending" "$testflight_idle" 1 new '[[],[{"context":"fleet/publish-started","description":"Fleet run 42"}]]'
 run_case 'ignores markers from different runs on the same SHA' 'runs main statuses jobs cancel' "$pending" "$testflight_idle" 1 new '[[{"context":"fleet/publish-started","description":"Fleet run 420"}]]'
 run_case 'keeps a run when status lookup fails' 'runs main statuses jobs runs main statuses' "$pending" "$testflight_idle" 1 new error
-passed_checks='{"name":"Test Mac app and server","status":"completed","conclusion":"success"},{"name":"Build and test iOS app","status":"completed","conclusion":"success"}'
-run_case 'cancels an unmarked stale run while the gate is still pending' 'runs main statuses jobs cancel' "$pending" "$testflight_idle,$passed_checks"
-passed_gate='{"name":"Mac and server checks","status":"completed","conclusion":"success"}'
-run_case 'keeps an unmarked run once the required gate has passed' 'runs main statuses jobs runs main statuses' "$pending" "$testflight_idle,$passed_checks,$passed_gate"
+passed_version='{"name":"Select release version","status":"completed","conclusion":"success"}'
+run_case 'cancels a stale run after version selection but before the publication guard' 'runs main statuses jobs cancel' "$pending" "$testflight_idle,$passed_version"
+unknown_steps='{"name":"Publish Mac update","status":"in_progress","steps":[]}'
+run_case 'keeps a run when the active release job has no publication step data' 'runs main statuses jobs runs main statuses' "$pending" "$unknown_steps"
 
 run_guard_case() {
   local name="$1" marker_exit="$2" main_sha="$3" expected="$4"

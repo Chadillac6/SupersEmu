@@ -17,20 +17,21 @@ If GitHub confirms that a PR job did not acquire a Mac runner and no test or
 build failed, the retry workflow retries failed jobs on the current PR head up
 to twice. The check may show as failed until the retry starts.
 
-A push to `main` (including a merged PR) runs the same checks. In parallel,
+A push to `main` (including a merged PR) skips the Mac/server and iOS simulator
+suites already run on the PR. The Ubuntu script checks still run independently.
 `Select release version` picks one shared marketing version and build number on Ubuntu.
-Only after both version selection and the `Mac and server checks` gate pass does
-`Publish Mac update` build and notarize the universal Developer ID Mac update and
-`Upload iOS build to TestFlight` archive the iOS app. The marketing version advances by 0.0.1
-above the latest App Store Connect iOS or Sparkle Mac version, with `project.yml` as
-the minimum floor. TestFlight builds are added to the internal **Chad** group
+As soon as version selection succeeds, `Publish Mac update` builds and notarizes the
+universal Developer ID Mac update and `Upload iOS build to TestFlight` archives the
+iOS app. Manual runs on `main` use the same release path. The marketing version
+advances by 0.0.1 above the latest App Store Connect iOS or Sparkle Mac version,
+with `project.yml` as the minimum floor. TestFlight builds are added to the internal **Chad** group
 automatically. The Mac release is notarized and stapled. Stapling is retried 10 times; if Apple's
 ticket server stays unreachable, the notarized files ship unstapled with a warning
 (Gatekeeper fetches the ticket online). Its GitHub release contains
 the ZIP, DMG, and `appcast.xml`. Mac jobs use `macos-15` hosted runners with Xcode 26.2
 (Swift 6.2). The iOS build/test and TestFlight jobs use the arm64 `xcode-27` hosted
 runner with Xcode 27.2 and the iOS 27.2 SDK. No runner is installed on the production
-Mac mini. Failed checks skip both release jobs. Notarization or upload failures
+Mac mini. Failed version selection skips both release jobs. Notarization or upload failures
 fail only the matching release job. The Mac and iOS jobs publish independently: a failed Mac notarization no longer
 stops the TestFlight upload.
 
@@ -54,8 +55,9 @@ Keys saved on the cold run and restored on the warm run:
 - Mac: `fleet-release-clang-v2-macosx-ARM64-17C52-25C57-c996d993669c2d7bf205847922739a1bc898514b`
 - iOS: `fleet-release-clang-v2-iphoneos-ARM64-27B52-24B8118-c996d993669c2d7bf205847922739a1bc898514b`
 
-If GitHub confirms that the TestFlight job did not acquire a runner, the retry
-workflow waits for the Fleet attempt to finish, then backs off for one, two, or
+If GitHub confirms that a macOS job on `main` (including TestFlight or the Mac
+release) did not acquire a hosted runner, the retry workflow waits for the
+Fleet attempt to finish, then backs off for one, two, or
 four minutes before requesting a retry of failed jobs. It retries at most three
 times and rechecks after the delay that the attempt is still current on `main`.
 

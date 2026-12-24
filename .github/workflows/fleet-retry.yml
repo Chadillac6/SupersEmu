@@ -24,13 +24,13 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - name: Retry Fleet if TestFlight did not acquire a runner
+      - name: Retry Fleet if a main macOS job did not acquire a runner
         env:
           GH_TOKEN: ${{ github.token }}
           FLEET_RUN_ID: ${{ github.event.workflow_run.id }}
           FLEET_RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
           FLEET_WORKFLOW_ID: ${{ github.event.workflow_run.workflow_id }}
-        run: bash scripts/ci-retry-testflight.sh "$FLEET_RUN_ID" "$FLEET_RUN_ATTEMPT" "$FLEET_WORKFLOW_ID"
+        run: bash scripts/ci-retry-fleet-main.sh "$FLEET_RUN_ID" "$FLEET_RUN_ATTEMPT" "$FLEET_WORKFLOW_ID"
   retry_pr:
     if: >-
       github.event.workflow_run.event == 'pull_request' &&
