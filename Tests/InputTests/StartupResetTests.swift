@@ -100,8 +100,22 @@ final class StartupResetTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: files.libraryFile.path))
     }
 
-    func testClearPendingSaveUploadsRemovesSyncQueueOnlyAndResetsSwitch() throws {
+    func testClearPendingSaveUploadsRemovesQueueOnlyAndPreservesSyncLines() throws {
         let files = try seedFiles()
+        let stateURL = root.appendingPathComponent("Sync/sync-state.json")
+        let initialState: [String: Any] = [
+            "lines": [
+                "sonic:native": [
+                    "baseRevisionID": "rev-1",
+                    "baseSHA256": "abc123",
+                    "discarded": true,
+                ],
+            ],
+            "queue": [
+                ["id": UUID().uuidString, "sha256": "deadbeef"],
+            ],
+        ]
+        try JSONSerialization.data(withJSONObject: initialState).write(to: stateURL)
         defaults.set(true, forKey: StartupReset.resetPendingSavesKey)
 
         let result = StartupReset.performIfRequested(
@@ -113,9 +127,34 @@ final class StartupResetTests: XCTestCase {
         XCTAssertFalse(defaults.bool(forKey: StartupReset.resetPendingSavesKey))
 
         XCTAssertFalse(FileManager.default.fileExists(atPath: files.syncFile.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: stateURL.path))
+
+        let updatedData = try Data(contentsOf: stateURL)
+        let updated = try XCTUnwrap(JSONSerialization.jsonObject(with: updatedData) as? [String: Any])
+        let queue = try XCTUnwrap(updated["queue"] as? [Any])
+        let lines = try XCTUnwrap(updated["lines"] as? [String: [String: Any]])
+        XCTAssertTrue(queue.isEmpty)
+        XCTAssertEqual(lines["sonic:native"]?["baseRevisionID"] as? String, "rev-1")
+        XCTAssertEqual(lines["sonic:native"]?["discarded"] as? Bool, true)
+
         XCTAssertTrue(FileManager.default.fileExists(atPath: files.cacheFile.path))
         XCTAssertTrue(FileManager.default.fileExists(atPath: files.saveFile.path))
         XCTAssertTrue(FileManager.default.fileExists(atPath: files.stateFile.path))
         XCTAssertTrue(FileManager.default.fileExists(atPath: files.libraryFile.path))
+    }
+
+    func testClearPendingSaveUploadsRemovesCorruptSyncStateFile() throws {
+        _ = try seedFiles()
+        let stateURL = root.appendingPathComponent("Sync/sync-state.json")
+        try Data("not-valid-json".utf8).write(to: stateURL)
+        defaults.set(true, forKey: StartupReset.resetPendingSavesKey)
+
+        let result = StartupReset.performIfRequested(
+            defaults: defaults,
+            root: root,
+            systemCachesDirectory: systemCaches)
+
+        XCTAssertEqual(result, .init(clearedCache: false, clearedPendingSaves: true))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: stateURL.path))
     }
 }

@@ -28,11 +28,30 @@ enum StartupReset {
 
         if resetPendingSaves {
             defaults.set(false, forKey: resetPendingSavesKey)
-            let syncDir = root.appendingPathComponent("Sync", isDirectory: true)
-            try? fileManager.removeItem(at: syncDir)
+            clearPendingSaveUploads(root: root, fileManager: fileManager)
         }
 
         return Result(clearedCache: resetCache, clearedPendingSaves: resetPendingSaves)
+    }
+
+    private static func clearPendingSaveUploads(root: URL, fileManager: FileManager) {
+        let syncDir = root.appendingPathComponent("Sync", isDirectory: true)
+        let pendingDir = syncDir.appendingPathComponent("pending", isDirectory: true)
+        try? fileManager.removeItem(at: pendingDir)
+
+        let stateURL = syncDir.appendingPathComponent("sync-state.json")
+        guard fileManager.fileExists(atPath: stateURL.path) else { return }
+
+        guard let data = try? Data(contentsOf: stateURL),
+              var json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+            try? fileManager.removeItem(at: stateURL)
+            return
+        }
+
+        json["queue"] = []
+        if let updated = try? JSONSerialization.data(withJSONObject: json, options: [.sortedKeys]) {
+            try? updated.write(to: stateURL, options: .atomic)
+        }
     }
 
     private static func clearCache(root: URL, systemCachesDirectory: URL?, fileManager: FileManager) {
