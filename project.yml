@@ -1650,6 +1650,10 @@ targets:
     platform: [iOS, macOS]
     sources:
       - App
+      - path: iOS/Settings.bundle
+        type: folder
+        buildPhase: resources
+        platforms: [iOS]
       - path: Host
         excludes: ["CoreEntry/**"]
     dependencies:
@@ -1817,6 +1821,7 @@ targets:
     sources:
       - Tests/InputTests
       - App/SceneLayout.swift
+      - App/StartupReset.swift
       - App/DuoPosture.swift
       - App/ScenePlayLifecycle.swift
       - App/Diagnostics/AppLog.swift

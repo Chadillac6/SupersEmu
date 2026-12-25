@@ -6,12 +6,19 @@ import UIKit
 
 @main
 struct SupersEmuApp: App {
-    @State private var library = GameLibrary()
-    @State private var server = ServerSession()
-    @State private var downloads = DownloadCenter()
-    @State private var bios = BIOSCenter()
+    @State private var library: GameLibrary
+    @State private var server: ServerSession
+    @State private var downloads: DownloadCenter
+    @State private var bios: BIOSCenter
 
     init() {
+        #if os(iOS)
+        StartupReset.performIfRequested(root: AppPaths.root)
+        #endif
+        _library = State(initialValue: GameLibrary())
+        _server = State(initialValue: ServerSession())
+        _downloads = State(initialValue: DownloadCenter())
+        _bios = State(initialValue: BIOSCenter())
         BrandFonts.register()
         #if os(macOS)
         ServerStatusMonitor.shared.startPolling()
